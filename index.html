@@ -382,15 +382,23 @@ input[type=file]{ position:absolute; width:1px; height:1px; opacity:0; pointer-e
       <div class="sec__head">
         <span class="sec__num">03</span>
         <h2 class="sec__title">소개</h2>
-        <span class="sec__hint">카드엔 3줄까지</span>
+        <span class="sec__hint">길면 자동으로 줄여 전부 표시</span>
       </div>
       <label class="field" for="feature">
-        <span class="field__label">특징</span>
-        <textarea class="area" id="feature" rows="2" placeholder="조용한 편이고 강아지 좋아해요"></textarea>
+        <span class="field__label">특징 / 소개</span>
+        <textarea class="area" id="feature" rows="3" placeholder="조용한 편이고 강아지 좋아해요"></textarea>
       </label>
       <label class="field" for="ideal">
         <span class="field__label">이상형</span>
         <textarea class="area" id="ideal" rows="2" placeholder="웃음 잘 웃는 사람"></textarea>
+      </label>
+      <label class="field" for="message">
+        <span class="field__label">하고 싶은 말 <span class="field__auto">카드에 그대로</span></span>
+        <textarea class="area" id="message" rows="3" placeholder="마지막으로 하고 싶은 말을 적어주세요"></textarea>
+      </label>
+      <label class="field" for="extra">
+        <span class="field__label">추가 상세 <span class="field__auto">직업·MBTI·혈액형·흡연·주량 등</span></span>
+        <textarea class="area" id="extra" rows="4" placeholder="직업: 대학생&#10;MBTI: ENFP&#10;혈액형: O형&#10;흡연: 비흡연&#10;주량: 소주 반 병"></textarea>
       </label>
     </section>
 
@@ -507,7 +515,7 @@ var S = {
   decade: 'teen',
   handle: '',
   photos: [],
-  data: { region:'', birth:'', gender:'', spec:'', feature:'', ideal:'' }
+  data: { region:'', birth:'', gender:'', spec:'', feature:'', ideal:'', message:'', extra:'' }
 };
 var recording = false;
 
@@ -515,7 +523,7 @@ var recording = false;
 var K = {
   style:'calm.style', anon:'calm.anon', decadeAuto:'calm.decadeAuto', decade:'calm.decade',
   handle:'calm.handle', region:'calm.region', birth:'calm.birth', gender:'calm.gender',
-  spec:'calm.spec', feature:'calm.feature', ideal:'calm.ideal'
+  spec:'calm.spec', feature:'calm.feature', ideal:'calm.ideal', extra:'calm.extra', message:'calm.message'
 };
 function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
 function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
@@ -635,7 +643,8 @@ var LABEL_MAP = [
   { f:'gender',  words:['성별','성구분'] },
   { f:'spec',    words:['키/스펙','키스펙','스펙','키','신장','몸무게','체형'] },
   { f:'feature', words:['특징','성격','장점','자기소개','소개','매력'] },
-  { f:'ideal',   words:['이상형','원하는사람','원하는 사람','원하는스타일','원하는 스타일','희망이상형','원하는'] }
+  { f:'ideal',   words:['이상형','원하는사람','원하는 사람','원하는스타일','원하는 스타일','희망이상형','원하는'] },
+  { f:'message', words:['하고싶은말','하고 싶은 말','하고싶은 말','하고 싶은말','하고픈말','하고픈 말','전하고싶은말','전하고 싶은말','전하고 싶은 말','마지막으로하고싶은말','마지막으로 하고 싶은말','마지막 한마디','마지막한마디','마지막 말','마지막말','마지막 할말','마지막 할 말','남기고싶은말','남기고 싶은말','남기고 싶은 말','한마디','한 마디','어필','한줄소개','한 줄 소개','한줄 소개','추가로하고싶은말','추가로 하고 싶은말'] }
 ];
 
 var LABEL_OF = {}, LABEL_WORDS = [], LABEL_BY_FIELD = {};
@@ -655,14 +664,120 @@ var LABEL_OF = {}, LABEL_WORDS = [], LABEL_BY_FIELD = {};
   LABEL_WORDS.sort(function(a,b){ return b.length - a.length; });
 })();
 
+/* ── 라벨 표시 이름 ──────────────────────────────────── */
+var LABEL_TEXT = { region:'지역', birth:'출생연도', gender:'성별', spec:'키', feature:'특징', ideal:'이상형', message:'하고 싶은 말' };
+
+/* ── 추가 상세 라벨 사전 (직업·MBTI·혈액형·흡연·주량 …) ── */
+var DETAIL_MAP = [
+  { n:'직업', words:['직업','직장','하는일','하는 일','무슨일','무슨 일','일은'] },
+  { n:'학교', words:['학교','학과','전공','대학교','학년','학번'] },
+  { n:'MBTI', words:['mbti','엠비티아이','엠비티아이','mbti유형'] },
+  { n:'혈액형', words:['혈액형','혈액'] },
+  { n:'흡연', words:['흡연','흡연여부','흡연유무','담배'] },
+  { n:'음주', words:['음주','주량','음주여부','술버릇'] },
+  { n:'종교', words:['종교'] },
+  { n:'취미', words:['취미','취미생활','관심사'] },
+  { n:'가치관', words:['가치관','연애관','결혼관','성격관'] },
+  { n:'외모', words:['외모','패션','스타일'] },
+  { n:'특기', words:['특기','장기','좋아하는것','좋아하는 것'] },
+  { n:'체형', words:['체형','몸무게','체중'] }
+];
+var DETAIL_LIST = (function(){
+  var arr = [];
+  for(var i=0;i<DETAIL_MAP.length;i++){
+    for(var j=0;j<DETAIL_MAP[i].words.length;j++) arr.push({ n:DETAIL_MAP[i].n, w:DETAIL_MAP[i].words[j] });
+  }
+  arr.sort(function(a,b){ return b.w.length - a.w.length; });
+  return arr;
+})();
+
+function startDetail(line){
+  var s = String(line||'').replace(/^[\s\u200B\uFEFF]+/,'');
+  if(!s) return null;
+  var lower = s.toLowerCase();
+  for(var i=0;i<DETAIL_LIST.length;i++){
+    var w = DETAIL_LIST[i].w;
+    if(lower.slice(0, w.length) !== w.toLowerCase()) continue;
+    var rest = s.slice(w.length);
+    var val = null;
+    var mSep = rest.match(/^\s*(?:은|는|이|가|여부|유무)?\s*[:：=\-·\/]\s*([\s\S]*)$/);
+    if(mSep){ val = mSep[1]; }
+    else {
+    var mSp = rest.match(/^\s+(?:은|는|이|가|여부|유무)?\s*([\s\S]*)$/);
+      if(mSp && mSp[1]) val = mSp[1];
+      else {
+        var mE = rest.match(/^\s*(?:은|는|이|가|여부|유무)?\s*$/);
+        if(mE) val = '';
+      }
+    }
+    if(val === null) continue;
+    return { n: DETAIL_LIST[i].n, val: cleanVal(val) };
+  }
+  return null;
+}
+
+function detailPush(out, name, val){
+  try{
+    if(!out._extra) out._extra = [];
+    var v = cleanVal(val).replace(/^[\s:：=\-·]+/,'').slice(0,200);
+    if(!v) return;
+    var i;
+    if(!name){
+      for(i=0;i<out._extra.length;i++){
+        var a = out._extra[i].v, b = v;
+        if(a === b || a.indexOf(b) >= 0 || b.indexOf(a) >= 0) return;
+      }
+      out._extra.push({ n:'', v:v });
+      return;
+    }
+    for(i=0;i<out._extra.length;i++){
+      if(out._extra[i].n !== name) continue;
+      var old = out._extra[i].v;
+      if(old.indexOf(v) < 0 && v.indexOf(old) < 0) out._extra[i].v = old + ' · ' + v;
+      return;
+    }
+    out._extra.push({ n:name, v:v });
+  }catch(e){}
+}
+
+function isCoreLine(l, out){
+  var s = String(l||'').trim();
+  if(!s) return true;
+  var toks = s.split(/[\s\/|·,]+/).filter(Boolean);
+  if(!toks.length) return true;
+  var known = 0, unknown = 0;
+  for(var i=0;i<toks.length;i++){
+    var t = cleanVal(toks[i]).replace(/^[()\[\]{}<>]+|[()\[\]{}<>]+$/g,'');
+    if(!t) continue;
+    if(isEmojiOnly(t)) continue;
+    if(/^(여자|남자|여|남|년생|생|살|세|cm|센티|센치|kg|킬로|키로|성별|지역|나이|출생연도|출생|키|스펙|몸무게|체형|^@)/.test(t)){ known++; continue; }
+    var probe = { region:'', birth:'', gender:'', spec:'' };
+    if(classifyToken(t, probe)){ known++; continue; }
+    unknown++;
+  }
+  return known > 0 && unknown <= 1;
+}
+
+var GREET_RE = /^[\s]*(?:안녕하세요|안녕하십니까|안녕하세용|반갑습니다|안녕|하이|hello|hi)[\s!~.,ㅎㅋ]*/i;
+var JUNK_WHOLE_RE = /^(?:신청(?:합니다|드립니다|할게요|이요|해요|합니다ㅎㅎ)|신청서?\s*(?:보냅니다|보내요|드립니다|올립니다)|올립니다|보냅니다|감사합니다|잘\s*부탁드립니다|부탁드립니다)[\s!?.~★♥♡]*$/;
+function inSame(line, text){
+  if(!text) return false;
+  var a = cleanVal(line), b = cleanVal(text);
+  if(!a) return true;
+  if(a.length < 3) return false;
+  return b.indexOf(a) >= 0;
+}
+
+
 function labelAtStart(line){
   var s = String(line||'');
   if(!s) return null;
-  var mb = s.match(/^[\[【(]\s*([가-힣A-Za-z\/\s]{1,10})\s*[\]】)]\s*[:：\-]?\s*([\s\S]*)$/);
+  var mb = s.match(/^[\[【(]\s*([가-힣A-Za-z\/\s]{1,12})\s*[\]】)]\s*[:：\-]?\s*([\s\S]*)$/);
   if(mb){
     var f0 = LABEL_OF[normLabel(mb[1])];
     if(f0) return { f:f0, val: cleanVal(mb[2]) };
   }
+  /* 1) 원문 라벨 그대로 */
   for(var i=0;i<LABEL_WORDS.length;i++){
     var w = LABEL_WORDS[i];
     if(s.indexOf(w) !== 0) continue;
@@ -679,7 +794,33 @@ function labelAtStart(line){
     if(val === null) continue;
     return { f: LABEL_OF[normLabel(w)], val: cleanVal(val) };
   }
-  return null;
+  /* 2) 공백 상관없이("마지막으로 하고 싶은 말" ↔ "…싶은말") */
+  var stripped = s.replace(/[\s\/·:：]/g,'');
+  var bestKey = '', bestLen = 0;
+  for(var k in LABEL_OF){
+    if(k.length <= bestLen) continue;
+    if(stripped.indexOf(k) !== 0) continue;
+    bestKey = k; bestLen = k.length;
+  }
+  if(!bestKey) return null;
+  var idx = 0, cnt = 0;
+  while(idx < s.length && cnt < bestLen){
+    if(!/[\s\/·:：]/.test(s.charAt(idx))) cnt++;
+    idx++;
+  }
+  var rest2 = s.slice(idx);
+  if(rest2 && !/^[\s:：=\-·\/|]/.test(rest2) && !/^(은|는|이|가|임|요|이에요|입니다|은요|는요|이고|도|만|에서|으로|출신)/.test(rest2)) return null;
+  var v2 = null;
+  var ms2 = rest2.match(/^\s*[:：=\-·\/|]\s*([\s\S]*)$/);
+  if(ms2) v2 = ms2[1];
+  else {
+    var mp2 = rest2.match(/^\s*(은요|는요|이고요|입니다|이에요|이고|은|는|이|가|도|만|이요|임|야|인데요|인데)\s*([\s\S]*)$/);
+    if(mp2) v2 = mp2[2];
+    else if(/^\s+\S/.test(rest2)) v2 = rest2.replace(/^\s+/,'');
+    else if(/^\s*$/.test(rest2)) v2 = '';
+  }
+  if(v2 === null) return null;
+  return { f: LABEL_OF[bestKey], val: cleanVal(v2) };
 }
 
 /* ── 노이즈 / 운영자 말투 걸러내기 ────────────────────── */
@@ -792,6 +933,7 @@ function normSpec(v){
 }
 function numStr(n){ return String(Math.round(n*10)/10); }
 var EMOJI_EDGE = /^[\s\u2600-\u27bf\ud83c-\udbff\ud800-\udfff\ufe0f\u200d\u2b00-\u2bff\u2190-\u21ff]+|[\s\u2600-\u27bf\ud83c-\udbff\ud800-\udfff\ufe0f\u200d\u2b00-\u2bff\u2190-\u21ff]+$/g;
+var EMOJI_HEAD = /^[\s\u2600-\u27bf\ud83c-\udbff\ud800-\udfff\ufe0f\u200d\u2b00-\u2bff\u2190-\u21ff]+/;
 
 /* ── 항목 넣기 (먼저 찾은 값이 이김) ───────────────────── */
 function cutAtLabel(v){
@@ -810,10 +952,10 @@ function applyValue(out, f, raw){
     if(f === 'birth'){ var b = normBirth(v); if(!b) return false; out.birth = b; return true; }
     if(f === 'gender'){ var g = normGender(v); if(!g) return false; out.gender = g; return true; }
     if(f === 'spec'){ var sv = cutAtLabel(v); var sp = normSpec(sv); if(!sp || !/\d/.test(sp)) return false; out.spec = sp; return true; }
-    if(f === 'feature' || f === 'ideal'){
-      var tv = cleanVal(cutAtLabel(v)).replace(EMOJI_EDGE,'').trim();
+    if(f === 'feature' || f === 'ideal' || f === 'message'){
+      var tv = cleanVal(cutAtLabel(v)).replace(EMOJI_HEAD,'').trim();
       if(tv.length < 2) return false;
-      out[f] = tv.slice(0,120);
+      out[f] = tv.slice(0,600);
       return true;
     }
   }catch(e){}
@@ -936,12 +1078,16 @@ function proseFill(s, out){
       if(sp) out.spec = normSpec(sp);
     }
     if(!out.feature){
-      var mf = s.match(/(?:특징|성격|장점|자기소개)\s*(?:은|는|이|가)?\s*[:：]?\s*([^\n]{2,90})/);
-      if(mf) out.feature = cleanVal(mf[1]).slice(0,120);
+      var mf = s.match(/(?:특징|성격|장점|자기소개)\s*(?:은|는|이|가)?\s*[:：]?\s*([^\n]{2,400})/);
+      if(mf) out.feature = cleanVal(mf[1]).slice(0,600);
     }
     if(!out.ideal){
-      var mi = s.match(/(?:이상형|원하는\s?사람|원하는\s?스타일)\s*(?:은|는|이|가)?\s*[:：]?\s*([^\n]{2,90})/);
-      if(mi) out.ideal = cleanVal(mi[1]).slice(0,120);
+      var mi = s.match(/(?:이상형|원하는\s?사람|원하는\s?스타일)\s*(?:은|는|이|가)?\s*[:：]?\s*([^\n]{2,400})/);
+      if(mi) out.ideal = cleanVal(mi[1]).slice(0,600);
+    }
+    if(!out.message){
+      var mm = s.match(/(?:하고\s?싶은\s?말|하고픈\s?말|한마디|한\s?마디|전하고\s?싶은\s?말|마지막\s?(?:한마디|말)|남기고\s?싶은\s?말|어필)\s*(?:은|는|이|가)?\s*[:：]?\s*([^\n]{2,400})/);
+      if(mm) out.message = cleanVal(mm[1]).slice(0,600);
     }
   }catch(e){}
 }
@@ -1013,7 +1159,7 @@ function stripBullet(line){
 
 /* ── 메인 파서 ────────────────────────────────────────── */
 function parseApplication(raw){
-  var out = { region:'', birth:'', gender:'', spec:'', feature:'', ideal:'', handle:'', anon:null };
+  var out = { region:'', birth:'', gender:'', spec:'', feature:'', ideal:'', message:'', extra:'', handle:'', anon:null };
   try{
     var text = normText(raw);
     if(!text) return out;
@@ -1038,33 +1184,46 @@ function parseApplication(raw){
     try{ out.anon = detectAnon(body); }catch(e){ out.anon = null; }
 
     /* A. 줄 앞 라벨 + 여러 줄 이어붙이기 */
+    var used = [];
     for(var a=0;a<kept.length;a++){
       var lab = labelAtStart(kept[a]);
       if(!lab) continue;
-      var val = lab.val;
-      if(!val){
+      var val = lab.val, contTo = a;
+      var isBody = (lab.f === 'feature' || lab.f === 'ideal' || lab.f === 'message');
+      if(!val || isBody){
         var buf = [];
-        for(var j=a+1;j<kept.length && j<=a+6;j++){
+        if(val) buf.push(val);
+        var maxFollow = isBody ? 16 : 3;
+        for(var j=a+1;j<kept.length && j<=a+maxFollow;j++){
           var nl = kept[j];
           if(!nl) break;
           if(isNoiseLine(nl)) continue;
-          if(/(익명|익이|노익|비익명|공개|실명)/.test(nl)) break;
+          if(/(익명|익이|노익|비익명|실명)/.test(nl)) break;
           if(isJunkChat(nl)) break;
+          if(startDetail(nl)) break;
           var lab2 = labelAtStart(nl);
           if(lab2){
-            if(lab2.f === lab.f && lab2.val){ buf.push(lab2.val); continue; }
+            if(lab2.f === lab.f && lab2.val){ buf.push(lab2.val); contTo = j; continue; }
             break;
           }
           buf.push(nl);
-          if(buf.join(' ').length > 110) break;
+          contTo = j;
+          if(buf.join(' ').length > 420) break;
         }
         val = buf.join(' ').trim();
       }
-      applyValue(out, lab.f, val);
+      used[a] = true;
+      for(var uc=a+1;uc<=contTo;uc++) used[uc] = true;
+      if(!val) continue;
+      if(!applyValue(out, lab.f, val)){
+        if((lab.f === 'feature' || lab.f === 'ideal' || lab.f === 'message') && val.length >= 2){
+          detailPush(out, LABEL_TEXT[lab.f], val);
+        }
+      }
     }
 
     /* B. 문장 안에 박힌 라벨 */
-    var FIELDS = ['region','birth','gender','spec','feature','ideal'];
+    var FIELDS = ['region','birth','gender','spec','feature','ideal','message'];
     for(var b2=0;b2<FIELDS.length;b2++){
       var f = FIELDS[b2];
       if(out[f]) continue;
@@ -1077,6 +1236,7 @@ function parseApplication(raw){
     try{
       if(out.feature) scrub = scrub.split(out.feature).join(' ');
       if(out.ideal) scrub = scrub.split(out.ideal).join(' ');
+      if(out.message) scrub = scrub.split(out.message).join(' ');
     }catch(e){}
     var sLines = scrub.split('\n');
     for(var c=0;c<sLines.length;c++){
@@ -1103,6 +1263,47 @@ function parseApplication(raw){
     /* D. 남은 건 문장에서 */
     proseFill(scrub, out);
 
+    /* E. 추가 상세 라벨 (직업·MBTI·혈액형·흡연·주량·종교·취미 …) */
+    for(var a2=0;a2<kept.length;a2++){
+      if(used[a2]) continue;
+      var dl = startDetail(kept[a2]);
+      if(!dl){ continue; }
+      var dval = dl.val, dCont = a2;
+      if(!dval){
+        var db = [];
+        for(var j2=a2+1;j2<kept.length && j2<=a2+3;j2++){
+          if(used[j2]) break;
+          var n2 = kept[j2];
+          if(!n2) break;
+          if(labelAtStart(n2) || startDetail(n2)) break;
+          if(isJunkChat(n2)) break;
+          db.push(n2);
+          dCont = j2;
+        }
+        dval = db.join(' ').trim();
+      }
+      if(dval){
+        detailPush(out, dl.n, dval);
+        for(var u2=a2;u2<=dCont;u2++) used[u2] = true;
+      } else {
+        used[a2] = true;
+      }
+    }
+
+    /* F. 어느 칸에도 안 들어간 나머지 본문 → 추가 상세 */
+    for(var a3=0;a3<kept.length;a3++){
+      if(used[a3]) continue;
+      var ln3 = kept[a3];
+      if(GREET_RE.test(ln3)) ln3 = ln3.replace(GREET_RE, '').trim();
+      if(!ln3) continue;
+      if(JUNK_WHOLE_RE.test(ln3)) continue;
+      if(isJunkChat(ln3)) continue;
+      if(isCoreLine(ln3, out)) continue;
+      if(inSame(ln3, out.feature) || inSame(ln3, out.ideal) || inSame(ln3, out.message)) continue;
+      if(isNoiseLine(ln3)) continue;
+      detailPush(out, '', ln3);
+    }
+
     /* 마무리 */
     if(out.birth) out.birth = pad2(out.birth);
     if(out.spec && out.spec.indexOf('/') < 0){
@@ -1116,6 +1317,19 @@ function parseApplication(raw){
     }
     if(out.region && out.region.length > 12) out.region = out.region.slice(0,12);
     if(out.handle) out.handle = out.handle.replace(/^@+/,'').replace(/[^A-Za-z0-9._]/g,'').slice(0,30);
+
+    /* 추가 상세 문자열로 합치기 */
+    try{
+      if(out._extra && out._extra.length){
+        var eLines = [];
+        for(var e=0;e<out._extra.length && e<16;e++){
+          var it = out._extra[e];
+          if(!it.v) continue;
+          eLines.push(it.n ? (it.n + ': ' + it.v) : it.v);
+        }
+        out.extra = eLines.join('\n').slice(0,900);
+      }
+    }catch(e){}
   }catch(e){
     try{ if(window.console) console.warn('calm parse', e); }catch(e2){}
   }
@@ -1307,73 +1521,239 @@ function drawPhotoItem(img, x, y, w, h, r){
   ctx.stroke();
   ctx.restore();
 }
-function drawPhotos(t){
+function photoGeom(hasPhoto, kp){
   var pad = 96, top = 214;
-  if(S.photos.length === 1){
-    var w1 = W-pad*2, h1 = Math.round(w1*0.72);
-    drawPhotoItem(S.photos[0].img, pad, top, w1, h1, 40);
-    return top + h1;
+  if(!hasPhoto) return { mode:0, top:top, bottom:0 };
+  if(S.photos.length <= 1){
+    var w1 = Math.round((W - pad*2) * kp);
+    var h1 = Math.round(w1*0.72);
+    return { mode:1, top:top, x:Math.round((W - w1)/2), y:top, w:w1, h:h1, bottom: top + h1 };
   }
   var gap = 22;
-  var w2 = Math.round((W-pad*2-gap)/2), h2 = Math.round(w2*1.2);
-  drawPhotoItem(S.photos[0].img, pad, top, w2, h2, 34);
-  drawPhotoItem(S.photos[1].img, pad+w2+gap, top, w2, h2, 34);
-  return top + h2;
+  var w2 = Math.round(((W - pad*2 - gap)/2) * kp);
+  var h2 = Math.round(w2*1.2);
+  var x0 = Math.round((W - (w2*2 + gap))/2);
+  return { mode:2, top:top, x:x0, y:top, w:w2, h:h2, gap:gap, bottom: top + h2 };
+}
+function drawPhotos(t, kp){
+  var g = photoGeom(true, kp);
+  var rad = Math.round(38*Math.max(0.72, kp));
+  if(g.mode === 1){
+    drawPhotoItem(S.photos[0].img, g.x, g.y, g.w, g.h, rad);
+    return;
+  }
+  if(g.mode === 2){
+    drawPhotoItem(S.photos[0].img, g.x, g.y, g.w, g.h, rad);
+    drawPhotoItem(S.photos[1].img, g.x + g.w + g.gap, g.y, g.w, g.h, rad);
+  }
 }
 
 /* ── text layout ─────────────────────────────────────── */
-function wrapLines(text, maxW, maxLines){
-  var t = String(text||'').replace(/\s+/g,' ').trim();
-  if(!t) return [];
-  var words = t.split(' '), lines = [], cur = '';
-  for(var i=0;i<words.length;i++){
-    var w = words[i];
-    var test = cur ? cur+' '+w : w;
-    if(ctx.measureText(test).width <= maxW){ cur = test; continue; }
-    if(cur){ lines.push(cur); cur = w; }
-    else {
-      var chunk = '';
-      for(var c=0;c<w.length;c++){
-        if(ctx.measureText(chunk + w[c]).width > maxW){ lines.push(chunk); chunk = w[c]; }
-        else chunk += w[c];
+/* 글자를 …으로 자르지 않고, 카드 높이에 맞춰 크기·줄간격을 줄여 전부 보여준다. */
+function cps(s){
+  var a = [], i = 0;
+  while(i < s.length){
+    var c = s.charCodeAt(i);
+    if(c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length){ a.push(s.substr(i,2)); i += 2; }
+    else { a.push(s.charAt(i)); i += 1; }
+  }
+  return a;
+}
+function wrapText(text, maxW){
+  var raw = String(text == null ? '' : text).replace(/\r/g,'');
+  var paras = raw.split('\n'), out = [];
+  for(var p=0;p<paras.length;p++){
+    var t = paras[p].replace(/[\u00A0\t ]+/g,' ').replace(/^\s+|\s+$/g,'');
+    if(!t){ if(out.length) out.push(''); continue; }
+    var words = t.split(' '), cur = '';
+    for(var i=0;i<words.length;i++){
+      var w = words[i];
+      var test = cur ? cur + ' ' + w : w;
+      if(ctx.measureText(test).width <= maxW){ cur = test; continue; }
+      if(cur){ out.push(cur); cur = ''; }
+      var list = cps(w), chunk = '';
+      for(var c=0;c<list.length;c++){
+        var nc = chunk + list[c];
+        if(chunk && ctx.measureText(nc).width > maxW){ out.push(chunk); chunk = list[c]; }
+        else chunk = nc;
       }
       cur = chunk;
     }
-    if(lines.length >= maxLines) break;
+    if(cur) out.push(cur);
   }
-  if(cur && lines.length < maxLines) lines.push(cur);
-  if(lines.length === maxLines){
-    var joined = lines.join(' ');
-    if(joined.length < t.length){
-      var last = lines[maxLines-1];
-      while(last.length > 1 && ctx.measureText(last+'…').width > maxW) last = last.slice(0,-1);
-      lines[maxLines-1] = last + '…';
+  while(out.length && out[out.length-1] === '') out.pop();
+  return out;
+}
+function extraItems(s){
+  var raw = String(s||'').replace(/\r/g,'').split('\n'), out = [];
+  for(var i=0;i<raw.length;i++){
+    var t = raw[i].replace(/^[\s\-–—·•*+>]+/,'').replace(/\s+$/,'');
+    if(t) out.push(t);
+  }
+  return out;
+}
+function layoutChips(items, maxW, fs){
+  var padX = Math.max(12, Math.round(fs*0.85));
+  var padY = Math.max(8, Math.round(fs*0.5));
+  var gapX = Math.max(7, Math.round(fs*0.5));
+  var gapY = Math.max(7, Math.round(fs*0.5));
+  var lh = Math.round(fs*1.42*100)/100;
+  setFont(fs, 400, READF);
+  var rows = [], cur = [], curW = 0;
+  for(var i=0;i<items.length;i++){
+    var lines = wrapText(items[i], maxW - padX*2);
+    if(!lines.length) continue;
+    var wmax = 0;
+    for(var l=0;l<lines.length;l++){
+      var ww = ctx.measureText(lines[l]).width;
+      if(ww > wmax) wmax = ww;
     }
+    var cw = Math.min(maxW, Math.ceil(wmax) + padX*2);
+    var ch = lines.length*lh + padY*2;
+    var chip = { lines:lines, w:cw, h:ch };
+    if(cur.length && curW + cw > maxW){ rows.push(cur); cur = []; curW = 0; }
+    cur.push(chip);
+    curW += cw + gapX;
   }
-  return lines.slice(0, maxLines);
+  if(cur.length) rows.push(cur);
+  var H = 0;
+  for(var r=0;r<rows.length;r++){
+    var rh = 0;
+    for(var c2=0;c2<rows[r].length;c2++) rh = Math.max(rh, rows[r][c2].h);
+    rows[r].h = rh;
+    H += rh + (r ? gapY : 0);
+  }
+  return { rows:rows, height:H, fs:fs, lh:lh, padX:padX, padY:padY, gapX:gapX, gapY:gapY };
 }
 
-function buildLayout(k, maxW, maxLines){
-  var d = S.data, ops = [], y = 0;
-  function add(op, h, gap){ op.y = y; op.h = h; ops.push(op); y += h + (gap||0); }
+/* 문단 블록 높이 — 첫 줄 baseline 이 ps*1.08, 마지막 하단 여백 포함 */
+function bodyH(n, ps, lh){ return (n-1)*lh + ps*1.36; }
 
-  if(d.region) add({ k:'region', text:d.region, size:56*k }, 56*k*1.16, 20*k);
-  if(d.birth)  add({ k:'year', num:d.birth, size:238*k }, 238*k*0.98, 4*k);
-  if(d.gender || d.spec) add({ k:'gender', gender:genderWord(), spec:(d.spec||'').slice(0,26), size:74*k }, 74*k*1.2, 22*k);
-  add({ k:'ask', size:54*k }, 54*k*1.28, 32*k);
-  add({ k:'rule' }, 3, 38*k);
+function makeText(d, ps, maxW){
+  var lh = Math.round(ps*1.5*100)/100;
+  var labelSize = Math.max(16, Math.round(ps*0.64));
+  var labelH = Math.round(labelSize*1.2*100)/100;
+  var labelGap = Math.max(6, Math.round(ps*0.26));
+  var sectGap = Math.max(15, Math.round(ps*0.7));
+  var secs = [];
+  var qpadX = Math.max(20, Math.round(ps*0.9));
+  var qpadY = Math.max(18, Math.round(ps*0.8));
 
   if(d.feature){
-    add({ k:'label', text:'특징', size:25*k }, 25*k*1.1, 8*k);
-    var l1 = (function(){ setFont(39*k, 400, READF); return wrapLines(d.feature, maxW, maxLines); })();
-    add({ k:'para', lines:l1, size:39*k }, l1.length*39*k*1.52, 26*k);
+    setFont(ps, 400, READF);
+    var L1 = wrapText(d.feature, maxW);
+    if(L1.length) secs.push({ kind:'para', label:'특징', lines:L1, h: labelH + labelGap + bodyH(L1.length, ps, lh) });
   }
   if(d.ideal){
-    add({ k:'label', text:'이상형', size:25*k }, 25*k*1.1, 8*k);
-    var l2 = (function(){ setFont(39*k, 400, READF); return wrapLines(d.ideal, maxW, maxLines); })();
-    add({ k:'para', lines:l2, size:39*k }, l2.length*39*k*1.52, 0);
+    setFont(ps, 400, READF);
+    var L2 = wrapText(d.ideal, maxW);
+    if(L2.length) secs.push({ kind:'para', label:'이상형', lines:L2, h: labelH + labelGap + bodyH(L2.length, ps, lh) });
   }
-  return { ops: ops, height: y };
+  if(d.message){
+    setFont(ps, 400, READF);
+    var L3 = wrapText(d.message, maxW - qpadX*2 - 6);
+    if(L3.length) secs.push({ kind:'quote', label:'하고 싶은 말', lines:L3, padX:qpadX, padY:qpadY,
+      h: labelH + labelGap + qpadY*2 + bodyH(L3.length, ps, lh) });
+  }
+  var items = extraItems(d.extra);
+  if(items.length){
+    var chip = layoutChips(items, maxW, Math.max(15, Math.round(ps*0.72)));
+    if(chip.rows.length) secs.push({ kind:'chips', label:'추가 상세', chip:chip, h: labelH + labelGap + chip.height });
+  }
+
+  var H = 0;
+  for(var i=0;i<secs.length;i++) H += secs[i].h + (i ? sectGap : 0);
+  return { ps:ps, lh:lh, labelSize:labelSize, labelH:labelH, labelGap:labelGap, sectGap:sectGap, secs:secs, height:H };
+}
+
+function baseOps(d, k){
+  var ops = [], y = 0, trail = 0;
+  function add(op, h, gap){
+    op.y = y; op.h = h; ops.push(op);
+    y += h; trail = gap; y += gap;
+  }
+  if(d.region) add({ k:'region', text:d.region, size:56*k }, 56*k*1.16, 18*k);
+  if(d.birth)  add({ k:'year', num:d.birth, size:238*k }, 238*k*0.98, 4*k);
+  if(d.gender || d.spec) add({ k:'gender', gender: d.gender ? genderWord() : '', spec:(d.spec||'').slice(0,26), size:74*k }, 74*k*1.2, 20*k);
+  add({ k:'ask', size:54*k }, 54*k*1.28, 30*k);
+  add({ k:'rule' }, 3, 28*k);
+  return { ops:ops, height:y - trail, trail:trail };
+}
+
+function textOps(tx, startY){
+  var ops = [], y = startY, ps = tx.ps, lh = tx.lh;
+  for(var i=0;i<tx.secs.length;i++){
+    var s = tx.secs[i];
+    if(i) y += tx.sectGap;
+    ops.push({ k:'label', text:s.label, size:tx.labelSize, y:y, h:tx.labelH });
+    y += tx.labelH + tx.labelGap;
+    if(s.kind === 'para'){
+      ops.push({ k:'para', lines:s.lines, size:ps, lh:lh, y:y, h:bodyH(s.lines.length, ps, lh) });
+      y += bodyH(s.lines.length, ps, lh);
+    } else if(s.kind === 'quote'){
+      ops.push({ k:'quote', lines:s.lines, size:ps, lh:lh, padX:s.padX, padY:s.padY, y:y, h:s.padY*2 + bodyH(s.lines.length, ps, lh) });
+      y += s.padY*2 + bodyH(s.lines.length, ps, lh);
+    } else {
+      ops.push({ k:'chips', chip:s.chip, y:y, h:s.chip.height });
+      y += s.chip.height;
+    }
+  }
+  return { ops:ops, height:y - startY };
+}
+
+var TEXT_PS = [39,37,35,33,31,29,27,25,23,21,19,17];
+var PHOTO_K = [1,0.94,0.88,0.82,0.76,0.70,0.64,0.58];
+var HEAD_K  = [1,0.96,0.92,0.88,0.84,0.80,0.76,0.72,0.68,0.64,0.60];
+
+function pickFit(d, hasPhoto, maxW, BOTTOM){
+  var baseCache = {}, textCache = {}, best = null;
+  function baseAt(k){
+    var key = String(k);
+    if(!baseCache[key]) baseCache[key] = baseOps(d, k);
+    return baseCache[key];
+  }
+  function textAt(ps){
+    var key = String(ps);
+    if(!textCache[key]) textCache[key] = makeText(d, ps, maxW);
+    return textCache[key];
+  }
+  for(var pi=0; pi<PHOTO_K.length; pi++){
+    var kp = PHOTO_K[pi];
+    var geom = photoGeom(hasPhoto, kp);
+    var top = hasPhoto ? geom.bottom + 78 : 322;
+    var availH = BOTTOM - top;
+    if(availH < 160) continue;
+    for(var si=0; si<TEXT_PS.length; si++){
+      var ps = TEXT_PS[si];
+      var t = textAt(ps);
+      for(var ki=0; ki<HEAD_K.length; ki++){
+        var k = HEAD_K[ki];
+        var b = baseAt(k);
+        var total = b.height + b.trail + t.height;
+        if(total > availH) continue;
+        var score = ps*100 + kp*26 + k*18;
+        if(!best || score > best.score){
+          best = { kp:kp, ps:ps, k:k, geom:geom, top:top, availH:availH, total:total, score:score };
+        }
+      }
+    }
+  }
+  if(!best){
+    /* 아주 긴 입력 → 최소 크기까지 내려서라도 전부 담기 */
+    var fallP = [15,14,13,12,11,10];
+    for(var fp=0; fp<fallP.length && !best; fp++){
+      var geom2 = photoGeom(hasPhoto, 0.5);
+      var top2 = hasPhoto ? geom2.bottom + 78 : 322;
+      var avail2 = Math.max(120, BOTTOM - top2);
+      var t2 = makeText(d, fallP[fp], maxW);
+      var b2 = baseOps(d, 0.55);
+      var tot2 = b2.height + b2.trail + t2.height;
+      if(tot2 <= avail2 || fp === fallP.length - 1){
+        best = { kp:0.5, ps:fallP[fp], k:0.55, geom:geom2, top:top2, availH:avail2, total:tot2, score:0 };
+      }
+    }
+  }
+  return best;
 }
 
 function drawOps(ops, x, startY){
@@ -1434,7 +1814,54 @@ function drawOps(ops, x, startY){
       setFont(op.size, 400, READF);
       ctx.fillStyle = ink(0.92);
       for(var l=0;l<op.lines.length;l++){
-        ctx.fillText(op.lines[l], x, yy + op.size*1.08 + l*op.size*1.52);
+        if(!op.lines[l]) continue;
+        ctx.fillText(op.lines[l], x, yy + op.size*1.08 + l*op.lh);
+      }
+    }
+    else if(op.k === 'quote'){
+      var qh = op.padY*2 + bodyH(op.lines.length, op.size, op.lh);
+      ctx.save();
+      rr(x, yy, W - 96*2, qh, Math.max(14, op.padY*0.8));
+      ctx.fillStyle = 'rgba(245,242,235,0.055)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(245,242,235,0.14)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = (S.style === 'matte') ? ACC2 : ACC;
+      ctx.fillRect(x, yy + op.padY*0.6, 5, qh - op.padY*1.2);
+      ctx.restore();
+      setFont(op.size, 400, DISPF);
+      ctx.fillStyle = ink(0.95);
+      for(var l2=0;l2<op.lines.length;l2++){
+        if(!op.lines[l2]) continue;
+        ctx.fillText(op.lines[l2], x + op.padX + 6, yy + op.padY + op.size*1.08 + l2*op.lh);
+      }
+    }
+    else if(op.k === 'chips'){
+      var c = op.chip;
+      setFont(c.fs, 400, READF);
+      var cy = yy;
+      for(var r=0;r<c.rows.length;r++){
+        var row = c.rows[r], cx = x;
+        for(var k2=0;k2<row.length;k2++){
+          var chip = row[k2];
+          ctx.save();
+          rr(cx, cy, chip.w, chip.h, Math.min(chip.h/2, 22));
+          ctx.fillStyle = 'rgba(245,242,235,0.075)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(245,242,235,0.16)';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
+          setFont(c.fs, 400, READF);
+          ctx.fillStyle = ink(0.9);
+          for(var l3=0;l3<chip.lines.length;l3++){
+            if(!chip.lines[l3]) continue;
+            ctx.fillText(chip.lines[l3], cx + c.padX, cy + c.padY + c.fs*1.02 + l3*c.lh);
+          }
+          cx += chip.w + c.gapX;
+        }
+        cy += row.h + c.gapY;
       }
     }
   }
@@ -1476,31 +1903,33 @@ function drawEmpty(t){
   ctx.restore();
 }
 
+var cardCache = { sig:'', ops:null, kp:1, startY:0 };
+
 function drawCard(t){
   var d = S.data;
   var hasPhoto = S.photos.length > 0;
   var pad = 96, maxW = W - pad*2;
-  var maxLines = hasPhoto ? 2 : 3;
-  var photoBottom = 0;
+  var BOTTOM = 1700;
+
+  var sig = [d.region, d.birth, d.gender, d.spec, d.feature, d.ideal, d.message, d.extra,
+             hasPhoto ? S.photos.length : 0, S.style].join('\u0001');
+  if(cardCache.sig !== sig){
+    var fit = pickFit(d, hasPhoto, maxW, BOTTOM);
+    var availH = Math.max(160, BOTTOM - fit.top);
+    var startY = fit.top + Math.max(0, Math.min(36, (availH - fit.total)/2));
+    var base = baseOps(d, fit.k);
+    var tx = makeText(d, fit.ps, maxW);
+    var txs = textOps(tx, base.height + base.trail);
+    cardCache = { sig:sig, ops: base.ops.concat(txs.ops), kp: fit.kp, startY: startY };
+  }
 
   var p = ease((t-0.02)/0.30);
   ctx.save();
   ctx.globalAlpha = 0.55 + 0.45*p;
   ctx.translate(0, (1-p)*26);
 
-  if(hasPhoto) photoBottom = drawPhotos(t);
-
-  var top = hasPhoto ? photoBottom + 78 : 322;
-  var bottom = 1686;
-  var availH = Math.max(240, bottom - top);
-
-  var k = 1, layout = buildLayout(k, maxW, maxLines), guard = 0;
-  while(layout.height > availH && k > 0.58 && guard++ < 24){
-    k -= 0.04;
-    layout = buildLayout(k, maxW, maxLines);
-  }
-  var startY = top + Math.max(0, (availH - layout.height)/2);
-  drawOps(layout.ops, pad, startY);
+  if(hasPhoto) drawPhotos(t, cardCache.kp);
+  drawOps(cardCache.ops, pad, cardCache.startY);
 
   ctx.restore();
 }
@@ -1595,7 +2024,8 @@ function syncAll(){
 
 /* ── form binding ────────────────────────────────────── */
 var FIELDS = [
-  ['region','region'], ['birth','birth'], ['spec','spec'], ['feature','feature'], ['ideal','ideal']
+  ['region','region'], ['birth','birth'], ['spec','spec'], ['feature','feature'], ['ideal','ideal'],
+  ['message','message'], ['extra','extra']
 ];
 FIELDS.forEach(function(pair){
   var key = pair[0], id = pair[1];
@@ -1684,6 +2114,10 @@ document.querySelectorAll('.style-chip').forEach(function(chip){
   if(savedFeat !== null){ S.data.feature = savedFeat; document.getElementById('feature').value = savedFeat; }
   var savedIdeal = lsGet(K.ideal);
   if(savedIdeal !== null){ S.data.ideal = savedIdeal; document.getElementById('ideal').value = savedIdeal; }
+  var savedMsg = lsGet(K.message);
+  if(savedMsg !== null){ S.data.message = savedMsg; document.getElementById('message').value = savedMsg; }
+  var savedExtra = lsGet(K.extra);
+  if(savedExtra !== null){ S.data.extra = savedExtra; document.getElementById('extra').value = savedExtra; }
   var savedRegion = lsGet(K.region);
   if(savedRegion !== null){ S.data.region = savedRegion; document.getElementById('region').value = savedRegion; }
   var savedBirth = lsGet(K.birth);
@@ -1697,7 +2131,7 @@ elPaste.addEventListener('paste', function(){
   setTimeout(runFill, 60);
 });
 
-var EMPTY_PARSE = { region:'', birth:'', gender:'', spec:'', feature:'', ideal:'', handle:'', anon:null };
+var EMPTY_PARSE = { region:'', birth:'', gender:'', spec:'', feature:'', ideal:'', message:'', extra:'', handle:'', anon:null };
 
 function runFill(){
   var raw = '';
@@ -1712,7 +2146,7 @@ function runFill(){
   }
 
   var got = [];
-  ['region','birth','gender','spec','feature','ideal'].forEach(function(k){
+  ['region','birth','gender','spec','feature','ideal','message','extra'].forEach(function(k){
     try{
       var v = parsed[k];
       if(!v) return;
@@ -1767,7 +2201,7 @@ function runFill(){
 }
 
 document.getElementById('btnClear').addEventListener('click', function(){
-  ['region','birth','spec','feature','ideal'].forEach(function(k){
+  ['region','birth','spec','feature','ideal','message','extra'].forEach(function(k){
     S.data[k] = '';
     var el = document.getElementById(k);
     if(el) el.value = '';
