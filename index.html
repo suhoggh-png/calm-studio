@@ -68,6 +68,11 @@ button{ font:inherit; color:inherit; }
 }
 .bar__copy:active{ transform:scale(.97); }
 .bar__copy.is-done{ background:var(--chip-bg); border-color:transparent; color:var(--chip-ink); }
+.bar__copy--price{
+  border-color:var(--line); background:transparent; color:var(--ink-2);
+  padding:6px 10px; font-variant-numeric:tabular-nums;
+}
+.bar__copy--price.is-done{ background:var(--chip-bg); border-color:transparent; color:var(--chip-ink); }
 @media (max-width:620px){
   .bar__sub{ display:none; }
   .bar__copy{ margin-left:auto; }
@@ -162,11 +167,19 @@ button{ font:inherit; color:inherit; }
 .reel-btn:active{ transform:scale(.985); }
 .reel-btn[disabled]{ opacity:.5; cursor:default; }
 .reel-btn__q{ font-size:13px; font-weight:600; letter-spacing:-.01em; white-space:nowrap; }
-.reel-btn__s{ font-family:var(--font-num); font-size:9.5px; letter-spacing:.08em; color:var(--ink-3); white-space:nowrap; }
+.reel-btn__s{
+  display:flex; flex-direction:column; align-items:center; gap:0; min-width:0;
+  font-family:var(--font-num); font-size:9px; line-height:1.35; letter-spacing:.06em;
+  color:var(--ink-3); white-space:nowrap; text-align:center;
+}
+.reel-btn__p{ font-size:9.5px; letter-spacing:.02em; color:var(--accent); }
+.reel-btn__p.is-free{ color:var(--ink-2); }
+.reel-btn.reel-btn--high .reel-btn__p{ font-weight:500; }
 .reel-btn--high{ border-color:var(--accent); background:var(--accent-soft); }
 .reel-btn[aria-pressed="true"]{ box-shadow:inset 0 0 0 1.5px var(--accent); }
 .reel-btn[aria-busy="true"]{ background:var(--accent); border-color:transparent; color:#fff; }
-.reel-btn[aria-busy="true"] .reel-btn__s{ color:rgba(255,255,255,.82); }
+.reel-btn[aria-busy="true"] .reel-btn__s,
+.reel-btn[aria-busy="true"] .reel-btn__p{ color:rgba(255,255,255,.82); }
 .reel-note{ display:flex; justify-content:space-between; gap:8px; }
 .mini-label__n{ font-family:var(--font-num); font-size:9.5px; letter-spacing:.14em; color:var(--ink-3); }
 /* quick copy — 화면 위쪽에서 바로 캡션 복사 */
@@ -187,6 +200,15 @@ button{ font:inherit; color:inherit; }
 .copy-cta.is-done .copy-cta__t,
 .copy-cta.is-done .copy-cta__b{ color:var(--chip-ink); }
 .copy-cta.is-done .copy-cta__s{ color:var(--chip-ink); opacity:.72; }
+/* 유료 옵션 가격표 복사 — 담백한 보조 버튼 */
+.copy-cta--price{ border-color:var(--line); background:var(--surface); }
+.copy-cta--price:active{ background:var(--surface-2); }
+.copy-cta--price .copy-cta__t{ color:var(--ink); }
+.copy-cta--price .copy-cta__i{ font-size:14px; opacity:.9; }
+.copy-cta--price .copy-cta__b{ color:var(--accent); }
+.copy-cta--price.is-done{ background:var(--chip-bg); border-color:transparent; }
+.copy-cta--price.is-done .copy-cta__t,
+.copy-cta--price.is-done .copy-cta__b{ color:var(--chip-ink); }
 
 .rail{ height:2px; background:var(--line-2); border-radius:2px; margin-top:9px; overflow:hidden; }
 .rail > i{ display:block; height:100%; width:0; background:var(--accent); transition:width .1s linear; }
@@ -340,6 +362,7 @@ input[type=file]{ position:absolute; width:1px; height:1px; opacity:0; pointer-e
     <h1 class="bar__title">calm 스튜디오</h1>
     <span class="bar__sub">9:16 · 1080×1920</span>
     <button class="bar__copy" id="btnCopyCaptionBar" type="button" aria-label="캡션 복사">📋 캡션 복사</button>
+    <button class="bar__copy bar__copy--price" id="btnCopyPriceBar" type="button" aria-label="유료 옵션 가격표 복사">🏷 가격표</button>
   </div>
 </header>
 
@@ -359,17 +382,17 @@ input[type=file]{ position:absolute; width:1px; height:1px; opacity:0; pointer-e
     <div class="stage-controls">
       <div class="mini-label">영상 연출 <span class="mini-label__n">5–6초 · 9:16 · 1080</span></div>
       <div class="reel-row" role="group" aria-label="영상 연출 등급 선택">
-        <button class="reel-btn" id="btnReelLow" type="button" data-quality="low" aria-pressed="false" aria-label="저퀄 영상 제작 · 심플하고 담백한 연출 · 1080×1920">
+        <button class="reel-btn" id="btnReelLow" type="button" data-quality="low" aria-pressed="false" aria-label="저퀄 영상 제작 · 심플하고 담백한 연출 · 무료 · 1080×1920">
           <span class="reel-btn__q">저퀄</span>
-          <span class="reel-btn__s" data-sub>심플 · 담백</span>
+          <span class="reel-btn__s" data-sub><span data-subtag>심플 · 담백</span><span class="reel-btn__p is-free" data-subprice>무료</span></span>
         </button>
-        <button class="reel-btn" id="btnReelMid" type="button" data-quality="mid" aria-pressed="false" aria-label="중퀄 영상 제작 · 순차 등장 모션 연출 · 1080×1920">
+        <button class="reel-btn" id="btnReelMid" type="button" data-quality="mid" aria-pressed="false" aria-label="중퀄 영상 제작 · 순차 등장 모션 연출 · 1,000원 · 1080×1920">
           <span class="reel-btn__q">중퀄</span>
-          <span class="reel-btn__s" data-sub>모션 · 등장</span>
+          <span class="reel-btn__s" data-sub><span data-subtag>모션 · 등장</span><span class="reel-btn__p" data-subprice>1,000원</span></span>
         </button>
-        <button class="reel-btn reel-btn--high" id="btnReelHigh" type="button" data-quality="high" aria-pressed="true" aria-label="고퀄 영상 제작 · 시네마틱 풀연출 6초 · 1080×1920">
+        <button class="reel-btn reel-btn--high" id="btnReelHigh" type="button" data-quality="high" aria-pressed="true" aria-label="고퀄 영상 제작 · 시네마틱 풀연출 6초 · 2,000원 · 1080×1920">
           <span class="reel-btn__q">고퀄</span>
-          <span class="reel-btn__s" data-sub>시네마틱</span>
+          <span class="reel-btn__s" data-sub><span data-subtag>시네마틱</span><span class="reel-btn__p" data-subprice>2,000원</span></span>
         </button>
       </div>
       <div class="rail" aria-hidden="true"><i id="railFill"></i></div>
@@ -377,6 +400,15 @@ input[type=file]{ position:absolute; width:1px; height:1px; opacity:0; pointer-e
         <p class="rail-note" id="railNote">해상도는 모두 1080×1920 · 등급마다 연출이 달라요 · ▶ 연출 미리보기로 차이를 확인하세요.</p>
         <button class="preview-btn" id="btnReelPreview" type="button">▶ 연출 미리보기</button>
       </div>
+
+      <button class="copy-cta copy-cta--price" id="btnCopyPriceTop" type="button">
+        <span class="copy-cta__i" aria-hidden="true">🏷</span>
+        <span class="copy-cta__box">
+          <span class="copy-cta__t">유료 옵션 가격표 복사</span>
+          <span class="copy-cta__s">영상 무료 · 모션 1,000 · 시네마틱 2,000 · 재업 1,000 · 고정 3,000</span>
+        </span>
+        <span class="copy-cta__b" id="priceCapBadge">탭 복사</span>
+      </button>
 
       <div class="mini-label" style="margin-top:22px">무드</div>
       <div class="style-row" role="group" aria-label="배경 스타일">
@@ -543,7 +575,10 @@ input[type=file]{ position:absolute; width:1px; height:1px; opacity:0; pointer-e
         <span class="sec__hint">탭 복사 · 길게 보기</span>
       </div>
       <div class="price">
-        <div class="price__row price__row--head"><span class="price__k">신규 신청</span><span class="price__v">무료</span></div>
+        <div class="price__row price__row--head"><span class="price__k">신청 · 카드</span><span class="price__v">무료</span></div>
+        <div class="price__row"><span class="price__k">영상 · 심플 담백 (기본)</span><span class="price__v">무료</span></div>
+        <div class="price__row"><span class="price__k">영상 · 모션 등장</span><span class="price__v">1,000원</span></div>
+        <div class="price__row"><span class="price__k">영상 · 시네마틱</span><span class="price__v">2,000원</span></div>
         <div class="price__row"><span class="price__k">재업 · 수정</span><span class="price__v">1,000원</span></div>
         <div class="price__row"><span class="price__k">상단 고정</span><span class="price__v">3,000원</span></div>
         <div class="price__row"><span class="price__k">하이라이트 우선 배치</span><span class="price__v">2,000원</span></div>
@@ -3127,6 +3162,54 @@ document.getElementById('btnCopyCaption').addEventListener('click', function(){
   copyText(c, '캡션');
 });
 
+/* ── 유료 옵션 가격표 (고객 안내용 · 계좌번호 없음) ───── */
+var PRICE_TEXT =
+  '안녕하세요! 신청은 무료로 진행하고 있어요 ㅎㅎ\n' +
+  '영상은 담백한 기본 연출이 무료, 모션 연출 1,000원, 시네마틱 연출 2,000원이에요.\n\n' +
+  '재업·수정 1,000원\n' +
+  '하이라이트 우선 배치 2,000원\n' +
+  '상단 고정 3,000원\n' +
+  '패키지(재업+고정) 3,500원\n' +
+  '패키지(재업+고정+하이라이트) 5,000원\n\n' +
+  '필요하신 옵션 말씀해주시면 안내드릴게요!';
+
+function copyPrice(){
+  if(fallbackCopy(PRICE_TEXT)){ toast('가격표 복사됨'); return true; }
+  showSheet('유료 옵션 가격표', PRICE_TEXT);
+  toast('길게 눌러 복사해 주세요');
+  return false;
+}
+
+/* 상단 바 — 늘 보이는 가격표 복사 */
+var barPrice = document.getElementById('btnCopyPriceBar');
+var BAR_PRICE_HTML = barPrice.innerHTML;
+var barPriceTimer = 0;
+function flashBarPrice(){
+  barPrice.innerHTML = '✓ 복사됨';
+  barPrice.classList.add('is-done');
+  clearTimeout(barPriceTimer);
+  barPriceTimer = setTimeout(function(){
+    barPrice.innerHTML = BAR_PRICE_HTML;
+    barPrice.classList.remove('is-done');
+  }, 1500);
+}
+if(barPrice) barPrice.addEventListener('click', function(){ if(copyPrice()) flashBarPrice(); });
+
+/* 미리보기 아래 가격표 복사 카드 */
+var btnCopyPriceTop = document.getElementById('btnCopyPriceTop');
+var priceCapBadge = document.getElementById('priceCapBadge');
+var priceCapTimer = 0;
+if(btnCopyPriceTop) btnCopyPriceTop.addEventListener('click', function(){
+  if(!copyPrice()) return;
+  btnCopyPriceTop.classList.add('is-done');
+  if(priceCapBadge) priceCapBadge.textContent = '복사됨';
+  clearTimeout(priceCapTimer);
+  priceCapTimer = setTimeout(function(){
+    btnCopyPriceTop.classList.remove('is-done');
+    if(priceCapBadge) priceCapBadge.textContent = '탭 복사';
+  }, 1500);
+});
+
 /* ── DM messages ─────────────────────────────────────── */
 var DM = [
   { id:'follow', t:'팔로우 부탁', s:'팔로우 먼저 해주시면 바로 올려드릴게요!',
@@ -3137,8 +3220,8 @@ var DM = [
     body:'혹시 익명일까요 노익일까요?' },
   { id:'posted', t:'게시 완료', s:'올려드렸어요! 확인해보세요 :)',
     body:'올려드렸어요! 확인해보세요 :)' },
-  { id:'price', t:'가격표 안내', s:'신규 무료 · 재업 1,000 · 고정 3,000 · 하이라이트 2,000',
-    body:'안녕하세요! 신청은 무료로 진행하고 있어요 ㅎㅎ\n\n재업·수정 1,000원\n상단 고정 3,000원\n하이라이트 우선 배치 2,000원\n패키지(재업+고정) 3,500원\n패키지(셋 다) 5,000원\n\n필요하신 옵션 말씀해주시면 안내드릴게요!' },
+  { id:'price', t:'유료 옵션 가격표', s:'영상 무료 · 모션 1,000 · 시네마틱 2,000 · 재업 1,000 · 고정 3,000',
+    body:PRICE_TEXT },
   { id:'match', t:'매칭 의사 확인', s:'방금 올라간 분 쪽에서 매칭 원하시는데 괜찮으실까요?',
     body:'안녕하세요! 방금 올라간 분 쪽에서 매칭 원하시는데 혹시 괜찮으실까요?' },
   { id:'group', t:'3인 그룹방 안내', s:'두 분 다 괜찮다고 하셔서 방 열어드렸어요!',
@@ -3211,13 +3294,24 @@ var btnPreview = document.getElementById('btnReelPreview');
 var RAIL_DEFAULT = '해상도는 모두 1080×1920 · 등급마다 연출이 달라요 · ▶ 연출 미리보기로 차이를 확인하세요.';
 
 var QUALITY = {
-  low:  { name:'저퀄', tag:'심플 · 담백', desc:'담백한 기본 연출',
+  low:  { name:'저퀄', tag:'심플 · 담백', price:'무료',    desc:'담백한 기본 연출',
           w:1080, h:1920, fps:30, bps:6000000,  dur:5000, file:'low'  },
-  mid:  { name:'중퀄', tag:'모션 · 등장', desc:'순차 등장 + 라인 모션',
+  mid:  { name:'중퀄', tag:'모션 · 등장', price:'1,000원', desc:'순차 등장 + 라인 모션',
           w:1080, h:1920, fps:30, bps:10000000, dur:5000, file:'mid'  },
-  high: { name:'고퀄', tag:'시네마틱',    desc:'오프닝 · 폴라로이드 · 빛망울',
+  high: { name:'고퀄', tag:'시네마틱',    price:'2,000원', desc:'오프닝 · 폴라로이드 · 빛망울',
           w:1080, h:1920, fps:30, bps:14000000, dur:6000, file:'high' }
 };
+
+/* 버튼 아래 두 줄: 연출 이름 · 가격 */
+function setSubLabel(b, q, busy, pct){
+  var tagEl = b.querySelector('[data-subtag]');
+  var pEl = b.querySelector('[data-subprice]');
+  if(tagEl) tagEl.textContent = busy ? (pct == null ? '생성 중' : '생성 ' + pct + '%') : q.tag;
+  if(pEl){
+    pEl.textContent = q.price;
+    pEl.className = 'reel-btn__p' + (q.price === '무료' ? ' is-free' : '');
+  }
+}
 var reelBtns = [
   document.getElementById('btnReelLow'),
   document.getElementById('btnReelMid'),
@@ -3234,8 +3328,7 @@ function syncTierUI(){
     var q = QUALITY[key];
     if(!q) continue;
     b.setAttribute('aria-pressed', key === S.tier ? 'true' : 'false');
-    var sub = b.querySelector('[data-sub]');
-    if(sub) sub.textContent = q.tag;
+    setSubLabel(b, q, false, null);
   }
 }
 
@@ -3245,15 +3338,10 @@ function reelBusyUI(activeKey, pct){
     if(!b) continue;
     var q = QUALITY[b.getAttribute('data-quality')];
     if(!q) continue;
-    var sub = b.querySelector('[data-sub]');
     var busy = !!(activeKey && activeKey === b.getAttribute('data-quality'));
     b.disabled = !!activeKey;
     b.setAttribute('aria-busy', busy ? 'true' : 'false');
-    if(sub){
-      sub.textContent = busy
-        ? (pct == null ? '생성 중' : '생성 ' + pct + '%')
-        : q.tag;
-    }
+    setSubLabel(b, q, busy, pct);
   }
   if(btnPreview) btnPreview.disabled = !!activeKey || previewPlaying;
   if(activeKey){
