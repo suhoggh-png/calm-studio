@@ -7,6 +7,13 @@
 <meta name="description" content="@calm.0302 소개팅 계정의 신청서를 9:16 카드와 5초 릴스로 만들고, 캡션과 DM 답장을 바로 복사하는 스튜디오.">
 <meta name="theme-color" content="#F5F2EB" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0F0F12" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#09090b">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="calm 스튜디오">
 <style>
 :root{
   color-scheme: light dark;
@@ -3527,6 +3534,18 @@ window.__calmDraw = function(t, amb){ draw(typeof t === 'number' ? t : 1, amb); 
 window.__calmTier = function(k){ if(QUALITY[k]){ S.tier = k; syncTierUI(); } return RT.tier; };
 window.__calmPlay = function(){ playPreview(); };
 
+})();
+</script>
+<script>
+/* PWA — 홈 화면에 앱처럼 설치할 수 있도록 서비스 워커 등록 (네트워크 우선 패스스루) */
+(function(){
+  if(!('serviceWorker' in navigator)) return;
+  if(!/^https?:$/.test(location.protocol)) return;
+  function reg(){
+    navigator.serviceWorker.register('./sw.js').catch(function(){});
+  }
+  if(document.readyState === 'complete') reg();
+  else window.addEventListener('load', reg);
 })();
 </script>
 </body>
