@@ -151,6 +151,23 @@ button{ font:inherit; color:inherit; }
 .btn--primary{ background:var(--chip-bg); color:var(--chip-ink); border-color:transparent; }
 .btn--accent{ background:var(--accent); color:#fff; border-color:transparent; }
 .btn__i{ font-family:var(--font-num); font-size:11px; letter-spacing:.06em; opacity:.7; }
+/* 영상 제작 · 저/중/고 — 미리보기 바로 아래 */
+.reel-row{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.reel-btn{
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+  border-radius:13px; border:1px solid var(--line); background:transparent;
+  padding:11px 4px 10px; cursor:pointer; min-width:0;
+  transition:transform .12s ease, opacity .2s ease, background .2s ease, border-color .2s ease, color .2s ease;
+}
+.reel-btn:active{ transform:scale(.985); }
+.reel-btn[disabled]{ opacity:.5; cursor:default; }
+.reel-btn__q{ font-size:13px; font-weight:600; letter-spacing:-.01em; white-space:nowrap; }
+.reel-btn__s{ font-family:var(--font-num); font-size:9.5px; letter-spacing:.08em; color:var(--ink-3); white-space:nowrap; }
+.reel-btn--high{ border-color:var(--accent); background:var(--accent-soft); }
+.reel-btn[aria-busy="true"]{ background:var(--accent); border-color:transparent; color:#fff; }
+.reel-btn[aria-busy="true"] .reel-btn__s{ color:rgba(255,255,255,.82); }
+.reel-note{ display:flex; justify-content:space-between; gap:8px; }
+.mini-label__n{ font-family:var(--font-num); font-size:9.5px; letter-spacing:.14em; color:var(--ink-3); }
 /* quick copy — 화면 위쪽에서 바로 캡션 복사 */
 .copy-cta{
   width:100%; display:flex; align-items:center; gap:10px; text-align:left; cursor:pointer;
@@ -331,7 +348,25 @@ input[type=file]{ position:absolute; width:1px; height:1px; opacity:0; pointer-e
     </div>
 
     <div class="stage-controls">
-      <div class="mini-label">무드</div>
+      <div class="mini-label">영상 제작 <span class="mini-label__n">5초 · 9:16</span></div>
+      <div class="reel-row" role="group" aria-label="영상 품질 선택">
+        <button class="reel-btn" id="btnReelLow" type="button" data-quality="low" aria-label="저퀄 영상 제작 540×960 24fps">
+          <span class="reel-btn__q">저퀄</span>
+          <span class="reel-btn__s" data-sub>540p · 24</span>
+        </button>
+        <button class="reel-btn" id="btnReelMid" type="button" data-quality="mid" aria-label="중퀄 영상 제작 720×1280 30fps">
+          <span class="reel-btn__q">중퀄</span>
+          <span class="reel-btn__s" data-sub>720p · 30</span>
+        </button>
+        <button class="reel-btn reel-btn--high" id="btnReelHigh" type="button" data-quality="high" aria-label="고퀄 영상 제작 1080×1920 30fps">
+          <span class="reel-btn__q">고퀄</span>
+          <span class="reel-btn__s" data-sub>1080p · 30</span>
+        </button>
+      </div>
+      <div class="rail" aria-hidden="true"><i id="railFill"></i></div>
+      <p class="rail-note" id="railNote">영상은 5초 동안 은은한 모션을 담아요 · 폰에서는 저퀄이 가장 빨라요.</p>
+
+      <div class="mini-label" style="margin-top:22px">무드</div>
       <div class="style-row" role="group" aria-label="배경 스타일">
         <button class="style-chip" type="button" data-style="bokeh" aria-pressed="true">
           <span class="sw sw--bokeh" aria-hidden="true"></span>
@@ -345,7 +380,6 @@ input[type=file]{ position:absolute; width:1px; height:1px; opacity:0; pointer-e
 
       <div class="save-row">
         <button class="btn btn--primary" id="btnPng" type="button"><span class="btn__i">PNG</span> 카드 저장</button>
-        <button class="btn btn--accent" id="btnReel" type="button"><span class="btn__i">5s</span> 릴스 저장</button>
       </div>
       <button class="copy-cta" id="btnCopyCaptionTop" type="button">
         <span class="copy-cta__i" aria-hidden="true">📋</span>
@@ -355,8 +389,6 @@ input[type=file]{ position:absolute; width:1px; height:1px; opacity:0; pointer-e
         </span>
         <span class="copy-cta__b" id="quickCapBadge">탭 복사</span>
       </button>
-      <div class="rail" aria-hidden="true"><i id="railFill"></i></div>
-      <p class="rail-note" id="railNote">카드 저장은 바로, 릴스는 5초 동안 은은한 모션을 담아요.</p>
     </div>
   </section>
 
@@ -2750,29 +2782,52 @@ document.getElementById('btnPng').addEventListener('click', function(){
   }, 'image/png');
 });
 
-/* ── 5s reel ─────────────────────────────────────────── */
-var btnReel = document.getElementById('btnReel');
+/* ── 5s reel · 저/중/고 품질 ─────────────────────── */
 var railFill = document.getElementById('railFill');
 var railNote = document.getElementById('railNote');
-var RAIL_DEFAULT = '카드 저장은 바로, 릴스는 5초 동안 은은한 모션을 담아요.';
+var RAIL_DEFAULT = '영상은 5초 동안 은은한 모션을 담아요 · 폰에서는 저퀄이 가장 빨라요.';
 
-function recordUI(on){
-  recording = on;
-  btnReel.disabled = on;
-  btnReel.innerHTML = on ? '<span class="btn__i">REC</span> 녹화 중' : '<span class="btn__i">5s</span> 릴스 저장';
-  railNote.textContent = on ? '5초 동안 카드를 조금씩 움직여 담는 중이에요.' : RAIL_DEFAULT;
-  if(!on){ setTimeout(function(){ railFill.style.width = '0%'; }, 400); }
+var QUALITY = {
+  low:  { name:'저퀄', w:540,  h:960,  fps:24, bps:1500000, file:'low'  },
+  mid:  { name:'중퀄', w:720,  h:1280, fps:30, bps:4000000, file:'mid'  },
+  high: { name:'고퀄', w:1080, h:1920, fps:30, bps:9000000, file:'high' }
+};
+var reelBtns = [
+  document.getElementById('btnReelLow'),
+  document.getElementById('btnReelMid'),
+  document.getElementById('btnReelHigh')
+];
+
+function reelBusyUI(activeKey, pct){
+  for(var i=0;i<reelBtns.length;i++){
+    var b = reelBtns[i];
+    if(!b) continue;
+    var q = QUALITY[b.getAttribute('data-quality')];
+    var sub = b.querySelector('[data-sub]');
+    var busy = !!(activeKey && activeKey === b.getAttribute('data-quality'));
+    b.disabled = !!activeKey;
+    b.setAttribute('aria-busy', busy ? 'true' : 'false');
+    if(sub){
+      sub.textContent = busy
+        ? (pct == null ? '생성 중' : '생성 ' + pct + '%')
+        : (q.w + 'p · ' + q.fps);
+    }
+  }
+  if(activeKey){
+    var name = QUALITY[activeKey] ? QUALITY[activeKey].name : '';
+    railNote.textContent = name + ' 영상 생성 중' + (pct == null ? '...' : ' ' + pct + '%...');
+  } else {
+    railNote.textContent = RAIL_DEFAULT;
+    setTimeout(function(){ railFill.style.width = '0%'; }, 420);
+  }
 }
+
 function reelUnsupported(){
   railNote.textContent = '이 기기에서는 영상 녹화가 지원되지 않아 9:16 이미지로 저장해 주세요.';
   toast('이 기기에서는 영상 녹화가 지원되지 않아 9:16 이미지로 저장해 주세요');
 }
 
-btnReel.addEventListener('click', function(){
-  if(recording) return;
-  if(!canvas.captureStream || typeof window.MediaRecorder === 'undefined'){ reelUnsupported(); return; }
-
-  var mime = '';
+function reelMime(){
   var types = [
     'video/mp4;codecs=avc1.42E01E',
     'video/mp4;codecs=avc1',
@@ -2782,47 +2837,106 @@ btnReel.addEventListener('click', function(){
     'video/webm'
   ];
   for(var i=0;i<types.length;i++){
-    try{ if(MediaRecorder.isTypeSupported(types[i])){ mime = types[i]; break; } }catch(e){}
+    try{ if(MediaRecorder.isTypeSupported(types[i])) return types[i]; }catch(e){}
   }
+  return '';
+}
 
-  var stream, rec, chunks = [];
+function makeReel(key){
+  if(recording) return;
+  var q = QUALITY[key];
+  if(!q) return;
+  if(!canvas.captureStream || typeof window.MediaRecorder === 'undefined'){ reelUnsupported(); return; }
+
+  /* 출력용 캔버스: 해상도만 품질에 맞춰 줄여 인코딩 부담을 낮춘다 */
+  var out = document.createElement('canvas');
+  out.width = q.w; out.height = q.h;
+  var octx = null;
+  try{ octx = out.getContext('2d'); }catch(e){ octx = null; }
+  if(!octx || !out.captureStream){ reelUnsupported(); return; }
+  octx.imageSmoothingEnabled = true;
+  if('imageSmoothingQuality' in octx) octx.imageSmoothingQuality = 'high';
+
+  var mime = reelMime();
+  var stream = null, rec = null, chunks = [];
+  try{ stream = out.captureStream(q.fps); }catch(err){ reelUnsupported(); return; }
   try{
-    stream = canvas.captureStream(30);
-    rec = new MediaRecorder(stream, mime ? { mimeType:mime, videoBitsPerSecond:9000000 } : undefined);
-  }catch(err){ reelUnsupported(); return; }
+    var opts = { videoBitsPerSecond: q.bps };
+    if(mime) opts.mimeType = mime;
+    rec = new MediaRecorder(stream, opts);
+  }catch(err1){
+    try{ rec = new MediaRecorder(stream, mime ? { mimeType:mime } : undefined); }
+    catch(err2){
+      try{ rec = new MediaRecorder(stream); }
+      catch(err3){
+        try{ stream.getTracks().forEach(function(tr){ tr.stop(); }); }catch(e){}
+        reelUnsupported(); return;
+      }
+    }
+  }
 
   rec.ondataavailable = function(e){ if(e.data && e.data.size) chunks.push(e.data); };
   var stopped = new Promise(function(res){ rec.onstop = res; });
 
-  try{ rec.start(120); }catch(err){ reelUnsupported(); return; }
-  recordUI(true);
+  try{ rec.start(200); }catch(err){ reelUnsupported(); return; }
+
+  recording = true;
   railFill.style.width = '0%';
+  reelBusyUI(key, 0);
 
   var t0 = performance.now();
   var DURATION = 5000;
+  var step = 1000 / q.fps;
+  var lastPaint = -1e9;
+  var lastPct = -1;
+
   function frame(now){
-    var t = clamp((now - t0)/DURATION, 0, 1);
-    draw(t);
-    railFill.style.width = (t*100).toFixed(1) + '%';
+    var ms = now - t0;
+    var t = clamp(ms / DURATION, 0, 1);
+    if(ms - lastPaint >= step - 1){
+      lastPaint = ms;
+      draw(t);
+      try{ octx.drawImage(canvas, 0, 0, q.w, q.h); }catch(e){}
+    }
+    var pct = Math.round(t * 100);
+    if(pct !== lastPct){
+      lastPct = pct;
+      railFill.style.width = pct + '%';
+      reelBusyUI(key, pct);
+    }
     if(t < 1) requestAnimationFrame(frame);
-    else setTimeout(finish, 140);
+    else setTimeout(finish, 170);
   }
+
   function finish(){
+    railNote.textContent = q.name + ' 영상 마무리 중...';
     try{ rec.stop(); }catch(e){}
     stopped.then(function(){
       try{ stream.getTracks().forEach(function(tr){ tr.stop(); }); }catch(e){}
-      recordUI(false);
+      recording = false;
+      reelBusyUI(null, null);
       draw(1);
       if(!chunks.length){ reelUnsupported(); return; }
-      var type = mime || 'video/webm';
+      var type = (rec && rec.mimeType) || mime || 'video/webm';
       var blob = new Blob(chunks, { type:type });
       var isMp4 = type.indexOf('mp4') >= 0;
-      downloadBlob(blob, isMp4 ? 'calm-reel.mp4' : 'calm-reel.webm');
-      toast('5초 9:16 릴스 저장 · ' + (isMp4 ? 'MP4' : 'WEBM'));
+      var name = 'calm-reel-' + q.file + (isMp4 ? '.mp4' : '.webm');
+      var mb = blob.size / 1048576;
+      downloadBlob(blob, name);
+      toast(q.name + ' 영상 저장 · ' + q.w + '×' + q.h + ' · ' +
+            (mb >= 1 ? mb.toFixed(1) + 'MB' : Math.round(blob.size/1024) + 'KB'));
     });
   }
+
   requestAnimationFrame(frame);
-});
+}
+
+for(var qb=0;qb<reelBtns.length;qb++){
+  (function(btn){
+    if(!btn) return;
+    btn.addEventListener('click', function(){ makeReel(btn.getAttribute('data-quality')); });
+  })(reelBtns[qb]);
+}
 
 /* ── boot ────────────────────────────────────────────── */
 renderPhotos();
