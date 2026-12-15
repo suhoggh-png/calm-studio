@@ -329,7 +329,7 @@ input[type=file]{ position:absolute; width:1px; height:1px; opacity:0; pointer-e
       </div>
       <label class="field" for="paste">
         <span class="field__label">붙여넣기</span>
-        <textarea class="area" id="paste" rows="4" placeholder="예) 아산 08년생 여자 / 키 165 / 특징: 조용한 편이에요 / 이상형: 웃음 잘 웃는 사람"></textarea>
+        <textarea class="area" id="paste" rows="4" placeholder="예) 아산 08년생 여자 / 키 165 / 특징: 조용한 편이에요 / 이상형: 웃음 잘 웃는 사람 / 하고 싶은 말: 잘 부탁드려요&#10;→ DM 대화내역을 통째로 붙여놓아도 됩니다"></textarea>
       </label>
       <div class="btn-row">
         <button class="btn btn--sm btn--primary" id="btnFill" type="button">자동 채우기</button>
@@ -2185,6 +2185,14 @@ function runFill(){
   if(parsed.gender) bits.push(genderWord());
   bits = bits.filter(Boolean);
   if(!bits.length && handleGot) bits.push('@' + S.handle);
+  if(!bits.length){
+    var names = [];
+    if(S.data.feature) names.push('특징');
+    if(S.data.ideal) names.push('이상형');
+    if(S.data.message) names.push('하고 싶은 말');
+    if(S.data.extra) names.push('추가 상세');
+    bits = names.length ? names : ['내용'];
+  }
   var mode = (parsed.anon === true) ? ' · 익명' : (parsed.anon === false ? ' · 공개' : '');
 
   var missing = [];
