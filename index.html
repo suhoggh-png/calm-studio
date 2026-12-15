@@ -59,6 +59,19 @@ button{ font:inherit; color:inherit; }
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;
 }
 .bar__sub{ font-size:11px; letter-spacing:.1em; color:var(--ink-3); margin-left:auto; white-space:nowrap; flex:0 0 auto; font-family:var(--font-num); }
+.bar__copy{
+  flex:0 0 auto; display:flex; align-items:center; gap:4px;
+  border:1px solid var(--accent); border-radius:999px; background:var(--accent-soft);
+  color:var(--accent); font-size:11.5px; font-weight:500; letter-spacing:-.01em;
+  padding:6px 11px; cursor:pointer; white-space:nowrap;
+  transition:transform .12s ease, background .2s ease, color .2s ease;
+}
+.bar__copy:active{ transform:scale(.97); }
+.bar__copy.is-done{ background:var(--chip-bg); border-color:transparent; color:var(--chip-ink); }
+@media (max-width:620px){
+  .bar__sub{ display:none; }
+  .bar__copy{ margin-left:auto; }
+}
 
 /* ── layout ──────────────────────────── */
 .layout{ max-width:1180px; margin:0 auto; padding-bottom:calc(30px + env(safe-area-inset-bottom)); }
@@ -138,6 +151,25 @@ button{ font:inherit; color:inherit; }
 .btn--primary{ background:var(--chip-bg); color:var(--chip-ink); border-color:transparent; }
 .btn--accent{ background:var(--accent); color:#fff; border-color:transparent; }
 .btn__i{ font-family:var(--font-num); font-size:11px; letter-spacing:.06em; opacity:.7; }
+/* quick copy — 화면 위쪽에서 바로 캡션 복사 */
+.copy-cta{
+  width:100%; display:flex; align-items:center; gap:10px; text-align:left; cursor:pointer;
+  border:1px solid var(--accent); border-radius:13px; background:var(--accent-soft);
+  padding:10px 13px; margin-top:9px; min-width:0;
+  transition:transform .12s ease, background .2s ease, border-color .2s ease;
+}
+.copy-cta:active{ transform:scale(.99); }
+.copy-cta.is-done{ background:var(--chip-bg); border-color:transparent; }
+.copy-cta__i{ font-size:15px; line-height:1; flex:0 0 auto; }
+.copy-cta__box{ display:flex; flex-direction:column; min-width:0; flex:1 1 auto; gap:1px; }
+.copy-cta__t{ font-size:12.5px; font-weight:600; letter-spacing:-.01em; color:var(--accent); }
+.copy-cta__s{ font-size:11.5px; color:var(--ink-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; letter-spacing:.01em; }
+.copy-cta__s.is-empty{ color:var(--ink-3); }
+.copy-cta__b{ font-family:var(--font-num); font-size:10px; letter-spacing:.12em; color:var(--accent); flex:0 0 auto; }
+.copy-cta.is-done .copy-cta__t,
+.copy-cta.is-done .copy-cta__b{ color:var(--chip-ink); }
+.copy-cta.is-done .copy-cta__s{ color:var(--chip-ink); opacity:.72; }
+
 .rail{ height:2px; background:var(--line-2); border-radius:2px; margin-top:9px; overflow:hidden; }
 .rail > i{ display:block; height:100%; width:0; background:var(--accent); transition:width .1s linear; }
 .rail-note{ font-size:10.5px; color:var(--ink-3); margin-top:6px; letter-spacing:.02em; }
@@ -281,6 +313,7 @@ input[type=file]{ position:absolute; width:1px; height:1px; opacity:0; pointer-e
     <span class="mark" aria-hidden="true"></span>
     <h1 class="bar__title">calm 스튜디오</h1>
     <span class="bar__sub">9:16 · 1080×1920</span>
+    <button class="bar__copy" id="btnCopyCaptionBar" type="button" aria-label="캡션 복사">📋 캡션 복사</button>
   </div>
 </header>
 
@@ -314,6 +347,14 @@ input[type=file]{ position:absolute; width:1px; height:1px; opacity:0; pointer-e
         <button class="btn btn--primary" id="btnPng" type="button"><span class="btn__i">PNG</span> 카드 저장</button>
         <button class="btn btn--accent" id="btnReel" type="button"><span class="btn__i">5s</span> 릴스 저장</button>
       </div>
+      <button class="copy-cta" id="btnCopyCaptionTop" type="button">
+        <span class="copy-cta__i" aria-hidden="true">📋</span>
+        <span class="copy-cta__box">
+          <span class="copy-cta__t">캡션 복사</span>
+          <span class="copy-cta__s is-empty" id="quickCapText">지역·출생연도·성별을 채우면 캡션이 만들어져요.</span>
+        </span>
+        <span class="copy-cta__b" id="quickCapBadge">탭 복사</span>
+      </button>
       <div class="rail" aria-hidden="true"><i id="railFill"></i></div>
       <p class="rail-note" id="railNote">카드 저장은 바로, 릴스는 5초 동안 은은한 모션을 담아요.</p>
     </div>
@@ -1960,6 +2001,22 @@ function requestRender(){
 /* ── UI sync ─────────────────────────────────────────── */
 var elPaste = document.getElementById('paste');
 var elCaption = document.getElementById('captionBox');
+var elQuickCapText = document.getElementById('quickCapText');
+var elQuickCapBadge = document.getElementById('quickCapBadge');
+var elBtnCopyCaptionTop = document.getElementById('btnCopyCaptionTop');
+var QUICK_HINT_EMPTY = '지역·출생연도·성별을 채우면 캡션이 만들어져요.';
+function setQuickCap(){
+  var c = captionText();
+  if(!c){
+    elQuickCapText.textContent = QUICK_HINT_EMPTY;
+    elQuickCapText.classList.add('is-empty');
+    elQuickCapBadge.textContent = '입력 필요';
+    return;
+  }
+  elQuickCapText.classList.remove('is-empty');
+  elQuickCapText.textContent = c.split('\n')[0];
+  elQuickCapBadge.textContent = '탭 복사';
+}
 var elTagRow = document.getElementById('tagRow');
 var elDecadeHint = document.getElementById('decadeHint');
 var elDecadeAutoTag = document.getElementById('decadeAutoTag');
@@ -2006,6 +2063,7 @@ function syncCaption(){
     elCaption.textContent = '지역·출생연도·성별을 채우면 캡션이 만들어져요.';
     elCaption.classList.add('is-empty');
     elTagRow.innerHTML = '';
+    setQuickCap();
     return;
   }
   elCaption.classList.remove('is-empty');
@@ -2014,6 +2072,7 @@ function syncCaption(){
   var html = '';
   for(var i=0;i<tags.length;i++) html += '<span class="tag">'+tags[i]+'</span>';
   elTagRow.innerHTML = html;
+  setQuickCap();
 }
 
 function syncAll(){
@@ -2373,6 +2432,50 @@ document.getElementById('sheetCopy').addEventListener('click', function(){
   else { selectNode(sheetText); toast('길게 눌러 복사해 주세요'); }
 });
 document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && sheetOpen) hideSheet(); });
+
+var copyCaptionTimers = [];
+var barCopy = document.getElementById('btnCopyCaptionBar');
+var BAR_COPY_HTML = barCopy.innerHTML;
+var barCopyTimer = 0;
+
+function flashBarCopy(){
+  barCopy.innerHTML = '✓ 복사됨';
+  barCopy.classList.add('is-done');
+  clearTimeout(barCopyTimer);
+  barCopyTimer = setTimeout(function(){
+    barCopy.innerHTML = BAR_COPY_HTML;
+    barCopy.classList.remove('is-done');
+  }, 1500);
+}
+
+function copyCaptionNow(){
+  var c = captionText();
+  if(!c){
+    toast('지역·출생연도·성별을 먼저 채워 주세요');
+    var r = document.getElementById('region');
+    if(r){
+      if(r.scrollIntoView) r.scrollIntoView({ behavior:'smooth', block:'center' });
+      try{ r.focus({ preventScroll:true }); }catch(e){ r.focus(); }
+    }
+    return false;
+  }
+  copyText(c, '캡션');
+  return true;
+}
+
+function copyCaptionFromTop(){
+  if(!copyCaptionNow()) return;
+  elBtnCopyCaptionTop.classList.add('is-done');
+  elQuickCapBadge.textContent = '복사됨';
+  clearTimeout(copyCaptionTimers[0]);
+  copyCaptionTimers[0] = setTimeout(function(){
+    elBtnCopyCaptionTop.classList.remove('is-done');
+    setQuickCap();
+  }, 1500);
+}
+
+elBtnCopyCaptionTop.addEventListener('click', copyCaptionFromTop);
+barCopy.addEventListener('click', function(){ if(copyCaptionNow()) flashBarCopy(); });
 
 document.getElementById('btnCopyCaption').addEventListener('click', function(){
   var c = captionText();
