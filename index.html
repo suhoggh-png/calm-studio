@@ -581,6 +581,8 @@ function captionText(){
 function hasCore(){ var d=S.data; return !!(d.region || d.birth || d.gender); }
 
 /* ── parser ──────────────────────────────────────────── */
+/* 인스타 DM 통째 복붙 → 신청서 자동 채우기.
+   어떤 입력이 와도 예외를 던지지 않고, 알아본 항목만 돌려준다. */
 var REGIONS = ('서울 부산 대구 인천 광주 대전 울산 세종 경기 강원 충북 충남 전북 전남 경북 경남 제주 '+
 '수원 성남 고양 용인 부천 안산 안양 남양주 화성 평택 의정부 시흥 파주 김포 광명 군포 오산 이천 안성 하남 구리 포천 동두천 과천 여주 양평 가평 연천 '+
 '춘천 원주 강릉 속초 동해 태백 삼척 홍천 횡성 영월 평창 정선 철원 화천 양구 인제 양양 '+
@@ -592,121 +594,541 @@ var REGIONS = ('서울 부산 대구 인천 광주 대전 울산 세종 경기 �
 '창원 진주 통영 사천 김해 밀양 거제 양산 의령 함안 창녕 고성 남해 하동 산청 함양 거창 합천 '+
 '서귀포').split(' ');
 
-var LABELS = [
-  {re:/^(지역|사는곳|사는지역|거주지|거주)$/, f:'region'},
-  {re:/^(출생연도|출생|나이|연생|년생)$/, f:'birth'},
-  {re:/^(성별|성구분)$/, f:'gender'},
-  {re:/^(키스펙|스펙|키|신체스펙|몸무게)$/, f:'spec'},
-  {re:/^(특징|성격|장점|소개|자기소개)$/, f:'feature'},
-  {re:/^(이상형|원하는사람|원하는스타일|희망이상형|원하는|이상형은)$/, f:'ideal'}
+var REGION_SET = (function(){ var o = {}; for(var i=0;i<REGIONS.length;i++) o[REGIONS[i]] = 1; return o; })();
+
+var BUTTON_WORDS = ['신청자 아이디','상단 고정','노익','비익명','익명'];
+
+/* ── 파서 유틸 ────────────────────────────────────────── */
+function normLabel(s){ return String(s||'').replace(/[\s\/·:：]/g,''); }
+function pad2(n){ var s = String(n==null?'':n).replace(/\D/g,''); return s.length >= 2 ? s.slice(-2) : ('0'+s).slice(-2); }
+function cleanVal(v){
+  return String(v==null?'':v)
+    .replace(/[\u200B-\u200D\uFEFF]/g,'')
+    .replace(/\u00A0/g,' ')
+    .replace(/[ \t]+/g,' ')
+    .replace(/^[\s:：=\-·•,\.\/|]+/,'')
+    .replace(/[\s\-·,\/]+$/,'')
+    .trim();
+}
+function stripParticle(s){
+  var t = String(s||'');
+  for(var k=0;k<3;k++){
+    var t2 = t.replace(/(에서|으로|출신|거주|사는|사는데|삽니다|입니다|이에요|이요|이고요|이고|은요|는요|에|은|는|이|가|을|를|임|요|고|도|만|시|군|구)$/,'');
+    if(t2 === t) break;
+    t = t2;
+  }
+  return t;
+}
+function regionToken(t){
+  var s = String(t||'').replace(/[^가-힣A-Za-z]/g,'');
+  if(!s) return '';
+  if(REGION_SET[s]) return s;
+  var st = stripParticle(s);
+  if(REGION_SET[st]) return st;
+  return '';
+}
+
+/* ── 라벨 사전 ────────────────────────────────────────── */
+var LABEL_MAP = [
+  { f:'region',  words:['지역','사는곳','사는 곳','사는지역','거주지','거주지역','거주','출신','사는 데'] },
+  { f:'birth',   words:['출생연도','출생','나이','년생','연생','태어난'] },
+  { f:'gender',  words:['성별','성구분'] },
+  { f:'spec',    words:['키/스펙','키스펙','스펙','키','신장','몸무게','체형'] },
+  { f:'feature', words:['특징','성격','장점','자기소개','소개','매력'] },
+  { f:'ideal',   words:['이상형','원하는사람','원하는 사람','원하는스타일','원하는 스타일','희망이상형','원하는'] }
 ];
-function fieldOf(label){
-  var l = label.replace(/[\/\s·:：]/g,'');
-  for(var i=0;i<LABELS.length;i++){ if(LABELS[i].re.test(l)) return LABELS[i].f; }
+
+var LABEL_OF = {}, LABEL_WORDS = [], LABEL_BY_FIELD = {};
+(function(){
+  var seen = {};
+  for(var i=0;i<LABEL_MAP.length;i++){
+    var f = LABEL_MAP[i].f, ws = LABEL_MAP[i].words;
+    LABEL_BY_FIELD[f] = LABEL_BY_FIELD[f] || [];
+    for(var j=0;j<ws.length;j++){
+      var raw = ws[j];
+      LABEL_BY_FIELD[f].push(raw);
+      var key = normLabel(raw);
+      LABEL_OF[key] = f;
+      if(!seen[raw]){ seen[raw] = 1; LABEL_WORDS.push(raw); }
+    }
+  }
+  LABEL_WORDS.sort(function(a,b){ return b.length - a.length; });
+})();
+
+function labelAtStart(line){
+  var s = String(line||'');
+  if(!s) return null;
+  var mb = s.match(/^[\[【(]\s*([가-힣A-Za-z\/\s]{1,10})\s*[\]】)]\s*[:：\-]?\s*([\s\S]*)$/);
+  if(mb){
+    var f0 = LABEL_OF[normLabel(mb[1])];
+    if(f0) return { f:f0, val: cleanVal(mb[2]) };
+  }
+  for(var i=0;i<LABEL_WORDS.length;i++){
+    var w = LABEL_WORDS[i];
+    if(s.indexOf(w) !== 0) continue;
+    var rest = s.slice(w.length);
+    var val = null;
+    var ms = rest.match(/^\s*[:：=\-]\s*([\s\S]*)$/);
+    if(ms) val = ms[1];
+    else {
+      var mp = rest.match(/^\s*(은요|는요|이고요|입니다|이에요|이고|은|는|이|가|도|만|이요|임|야|인데요|인데)\s*([\s\S]*)$/);
+      if(mp) val = mp[2];
+      else if(/^\s+\S/.test(rest)) val = rest.replace(/^\s+/,'');
+      else if(/^\s*$/.test(rest)) val = '';
+    }
+    if(val === null) continue;
+    return { f: LABEL_OF[normLabel(w)], val: cleanVal(val) };
+  }
   return null;
 }
+
+/* ── 노이즈 / 운영자 말투 걸러내기 ────────────────────── */
+var NOISE_EXACT = {
+  '읽음':1,'답장함':1,'전송됨':1,'보냄':1,'좋아요':1,'싫어요':1,'메시지 요청':1,
+  '메시지 요청을 수락했습니다':1,'메시지 요청을 보냈습니다':1,'요청을 수락했습니다':1,
+  'instagram 사용자':1,'인스타그램 사용자':1,'instagram':1,'인스타그램':1,
+  '프로필 보기':1,'메시지 보내기':1,'답장 보내기':1,'답장':1,'차단':1,'신고':1,'음소거':1,
+  '활동 중':1,'지금 활동 중':1,'온라인':1,'오프라인':1,'사진':1,'동영상':1,'음성 메시지':1,
+  '첨부 파일':1,'파일':1,'사진을 보냈습니다':1,'동영상을 보냈습니다':1,'게시물':1,'릴스':1,
+  '팔로우':1,'맞팔':1,'프로필':1,'더 보기':1,'번역 보기':1,'원문 보기':1,'오늘':1,'어제':1,
+  '그저께':1,'방금':1,'전체 보기':1,'답장을 보냈습니다':1,'회원님':1,'스토리':1,'보관':1,
+  '메시지':1,'대화':1,'검색':1,'링크':1,'공유':1,'복사':1,'삭제':1,'수정':1
+};
+function isNoiseLine(l){
+  var s = String(l||'').trim();
+  if(!s) return true;
+  if(NOISE_EXACT[s.toLowerCase()]) return true;
+  if(isEmojiOnly(s)) return true;
+  if(/^(오전|오후)?\s*\d{1,2}\s*[:.]\s?\d{1,2}$/.test(s)) return true;
+  if(/^(오전|오후)\s*\d{1,2}\s*:\s*\d{2}$/.test(s)) return true;
+  if(/^\d{1,2}\s*:\s*\d{2}\s*(오전|오후)?$/.test(s)) return true;
+  if(/^\d{1,2}\s*월\s*\d{1,2}\s*일(\s*(오전|오후)?\s*\d{1,2}\s*:\s*\d{2})?$/.test(s)) return true;
+  if(/^\d{4}\s*[.\-\/]\s*\d{1,2}\s*[.\-\/]\s*\d{1,2}\.?\s*(\S*)$/.test(s) && s.length <= 24) return true;
+  if(/^\d{1,2}\s*[.\-\/]\s*\d{1,2}\s*[.\-\/]\s*\d{2,4}$/.test(s)) return true;
+  if(/^\d+\s*(초|분|시간|일|주|개월|년)\s*(전)?$/.test(s)) return true;
+  if(/^[·•\-–—_=~*◇◆■□▶▷]{2,}$/.test(s)) return true;
+  if(/^.{0,24}(무료|[\d,]+\s*원)$/.test(s) && s.length <= 26) return true;
+  if(/^.{0,24}(메시지 요청을|회원님을 팔로우|팔로우했습니다|팔로우하기|님의 메시지)/.test(s)) return true;
+  return false;
+}
+function isEmojiOnly(s){
+  try{
+    return /^[\s\u200d\ufe0f\u2764\u2600-\u27bf\u2b00-\u2bff\u2190-\u21ff\ud83c-\udbff\ud800-\udfff\u3030\u303d\u2122\u2139\u20e3]+$/.test(s);
+  }catch(e){ return false; }
+}
+var OP_PATTERNS = [
+  /신청\s*감사/, /올려\s*드렸/, /올려드릴/, /올렸어요/, /팔로우\s*(먼저|부탁|해\s*주|해주)/,
+  /확인해\s*(보세요|볼게요|보실|주세요)/, /익명일까요/, /노익일까요/, /재업/, /상단\s*고정/,
+  /하이라이트/, /패키지/, /무료로\s*진행/, /옵션/, /매칭\s*(원하|의사|되면)/, /방\s*열어/,
+  /그룹방/, /문의\s*(주|하)/, /안내\s*드릴/, /방금\s*올라간/, /신청서?\s*(확인|접수)/,
+  /계좌/, /입금/, /편하게\s*얘기/, /얘기\s*나눠/, /디엠\s*주/, /dm\s*주/i, /감사해요\s*ㅎㅎ/,
+  /바로\s*올려/, /올려드렸어요/, /올려\s*놨어요/, /보내드릴게요/, /말씀\s*주시면/, /말씀해\s*주시면/
+];
+function isOperatorLine(l){
+  var s = String(l||'');
+  if(!s) return false;
+  if(isNoiseLine(s)) return true;
+  for(var i=0;i<OP_PATTERNS.length;i++){ if(OP_PATTERNS[i].test(s)) return true; }
+  return false;
+}
+
+/* ── 값 정규화 ────────────────────────────────────────── */
+var NOW_YEAR = (new Date()).getFullYear();
+
 function normBirth(v){
-  var m = String(v||'').match(/(\d{2,4})/);
-  if(!m) return '';
-  var n = m[1];
-  if(n.length === 4) n = n.slice(2);
-  if(n.length === 1) n = '0'+n;
-  return n;
+  var s = cleanVal(v);
+  if(!s) return '';
+  var m;
+  if((m = s.match(/((?:19|20)\d{2})\s*(?:년|년도|년생|생|출생)?/))) return pad2(m[1]);
+  if((m = s.match(/(\d{1,2})\s*(?:살|세|歳)/))){
+    var a = parseInt(m[1],10);
+    if(a >= 5 && a <= 70) return pad2((NOW_YEAR - a + 100) % 100);
+  }
+  if((m = s.match(/(\d{2})\s*(?:년생|년|생|연생)/))) return pad2(m[1]);
+  if((m = s.match(/(\d{1,3})/))){
+    var n = parseInt(m[1],10);
+    if(n <= 13) return pad2(n);
+    if(n >= 14 && n <= 35) return pad2((NOW_YEAR - n + 100) % 100);
+    if(n >= 90 && n <= 99) return pad2(n);
+  }
+  return '';
 }
 function normGender(v){
   var s = String(v||'').toLowerCase();
-  if(/(남|male|^m$|boy)/.test(s)) return '남';
-  if(/(여|female|^f$|girl)/.test(s)) return '여';
+  if(!s) return '';
+  if(/(여자|여성|여아|female|girl|^f$|^여$|^여\b)/.test(s)) return '여';
+  if(/(남자|남성|남아|male|boy|^m$|^남$|^남\b)/.test(s)) return '남';
+  if(/^(f|w|woman)$/.test(s)) return '여';
+  if(/^(m|man)$/.test(s)) return '남';
   return '';
 }
 function normRegion(v){
-  var s = String(v||'').replace(/^[\s·,.\-]+/,'').replace(/[\s,.\/]+$/,'').trim();
+  var s = cleanVal(v);
   if(!s) return '';
-  s = s.split(/[\s,·\/]/)[0] || '';
-  return s.slice(0,12);
-}
-function parseApplication(text){
-  var out = { region:'', birth:'', gender:'', spec:'', feature:'', ideal:'' };
-  var src = String(text||'').replace(/\r/g,'').replace(/：/g,':');
-  if(!src.trim()) return out;
-
-  var lines = src.split('\n').map(function(s){
-    return s.replace(/^[\s·•\-\*>ㅇ\u2022]+/,'').trim();
-  });
-
-  /* pass 1 — label at line start */
-  for(var i=0;i<lines.length;i++){
-    var line = lines[i];
-    if(!line) continue;
-    var m = line.match(/^([가-힣\s\/]{1,8})\s*[:]?\s*(.*)$/);
-    if(!m) continue;
-    var f = fieldOf(m[1]);
-    if(!f) continue;
-    var val = (m[2]||'').trim();
-    if(!val){
-      var buf = [];
-      for(var j=i+1;j<lines.length && j<=i+3;j++){
-        var nl = lines[j];
-        if(!nl) break;
-        var m2 = nl.match(/^([가-힣\s\/]{1,8})\s*[:]\s*(.*)$/);
-        if(m2 && fieldOf(m2[1])) break;
-        buf.push(nl);
-        if(buf.join(' ').length > 70) break;
-      }
-      val = buf.join(' ').trim();
-    }
-    if(!val) continue;
-    if(f === 'region') out.region = out.region || normRegion(val);
-    else if(f === 'birth') out.birth = out.birth || normBirth(val);
-    else if(f === 'gender') out.gender = out.gender || normGender(val);
-    else if(f === 'spec') out.spec = out.spec || val.slice(0,32);
-    else if(f === 'feature') out.feature = out.feature || val.slice(0,120);
-    else if(f === 'ideal') out.ideal = out.ideal || val.slice(0,120);
+  var toks = s.split(/[\s,·\/|]+/);
+  for(var i=0;i<toks.length;i++){
+    var r = regionToken(toks[i]);
+    if(r) return r;
   }
+  var first = String(toks[0]||'').replace(/[^가-힣A-Za-z]/g,'');
+  first = stripParticle(first);
+  if(first && first.length <= 10) return first;
+  return '';
+}
+function normSpec(v){
+  var s = cleanVal(v);
+  if(!s) return '';
+  var nums = s.match(/\d{1,3}(?:\.\d+)?/g) || [];
+  var hv = 0, wv = 0;
+  for(var i=0;i<nums.length;i++){
+    var n = parseFloat(nums[i]);
+    if(!hv && n >= 120 && n <= 220){ hv = n; continue; }
+    if(!wv && n >= 30 && n <= 120){ wv = n; continue; }
+  }
+  if(hv && wv) return numStr(hv) + ' / ' + numStr(wv);
+  if(hv) return numStr(hv);
+  if(wv) return numStr(wv);
+  return s.slice(0,24);
+}
+function numStr(n){ return String(Math.round(n*10)/10); }
+var EMOJI_EDGE = /^[\s\u2600-\u27bf\ud83c-\udbff\ud800-\udfff\ufe0f\u200d\u2b00-\u2bff\u2190-\u21ff]+|[\s\u2600-\u27bf\ud83c-\udbff\ud800-\udfff\ufe0f\u200d\u2b00-\u2bff\u2190-\u21ff]+$/g;
 
-  /* pass 2 — regex anywhere */
+/* ── 항목 넣기 (먼저 찾은 값이 이김) ───────────────────── */
+function cutAtLabel(v){
+  var s = String(v||'');
+  var m = s.match(STOP_LABEL_RE);
+  if(m && m.index > 0) return s.slice(0, m.index);
+  return s;
+}
+function applyValue(out, f, raw){
+  try{
+    var v = cleanVal(raw);
+    if(!v) return false;
+    if(!out.hasOwnProperty(f)) return false;
+    if(out[f]) return false;
+    if(f === 'region'){ var r = normRegion(cutAtLabel(v)); if(!r) return false; out.region = r; return true; }
+    if(f === 'birth'){ var b = normBirth(v); if(!b) return false; out.birth = b; return true; }
+    if(f === 'gender'){ var g = normGender(v); if(!g) return false; out.gender = g; return true; }
+    if(f === 'spec'){ var sv = cutAtLabel(v); var sp = normSpec(sv); if(!sp || !/\d/.test(sp)) return false; out.spec = sp; return true; }
+    if(f === 'feature' || f === 'ideal'){
+      var tv = cleanVal(cutAtLabel(v)).replace(EMOJI_EDGE,'').trim();
+      if(tv.length < 2) return false;
+      out[f] = tv.slice(0,120);
+      return true;
+    }
+  }catch(e){}
+  return false;
+}
+
+/* ── 라벨 없이 문장 안에 박힌 값 ──────────────────────── */
+var STOP_LABEL_RE = /(?:지역|사는\s?곳|거주지|출생\s?연도|출생|나이|성별|키|신장|몸무게|스펙|특징|성격|장점|자기소개|소개|이상형|원하는\s?사람)\s*(?:[:：=\/·]|은|는)/;
+
+function inlineLabelValue(body, field){
+  var words = LABEL_BY_FIELD[field] || [];
+  for(var i=0;i<words.length;i++){
+    var w = words[i];
+    var re;
+    try{ re = new RegExp(w.replace(/[.*+?^${}()|[\]\\\/]/g,'\\$&') + '\\s*(?:[:：=]|은|는|이|가)?\\s*', 'g'); }
+    catch(e){ continue; }
+    var m, guard = 0;
+    while((m = re.exec(body)) && guard++ < 40){
+      var idx = m.index;
+      var before = idx === 0 ? '' : body.charAt(idx-1);
+      if(!(idx === 0 || /[\s\n:：=·•\-\[\]()\/,\.]/.test(before))) continue;
+      var rest = body.slice(idx + m[0].length).replace(/^[ \t]+/,'');
+      var stop = rest.search(STOP_LABEL_RE);
+      if(stop < 0) stop = rest.indexOf('\n');
+      var v = cleanVal(stop >= 0 ? rest.slice(0, stop) : rest.split('\n')[0]);
+      if(!v) continue;
+      if(field === 'spec' && !/\d/.test(v)) continue;
+      if(field === 'birth' && !/\d/.test(v)) continue;
+      if(field === 'region' && !/[가-힣]/.test(v)) continue;
+      return v;
+    }
+  }
+  return '';
+}
+
+/* ── 요약형 토큰 분류 (서울 강남 / 09년생 / 여 / 161) ──── */
+function classifyToken(tok, out){
+  var t = cleanVal(tok).replace(/^[()\[\]{}<>]+|[()\[\]{}<>]+$/g,'');
+  if(!t) return false;
+  var hit = false;
   if(!out.birth){
-    var mb = src.match(/(\d{4})\s*년\s?생/) || src.match(/(\d{2})\s*년\s?생/) ||
-             src.match(/(?:출생\s?연도|출생|나이)\s*[:]?\s*(\d{2,4})/);
-    if(mb) out.birth = normBirth(mb[1]);
+    var b = '';
+    var m;
+    if((m = t.match(/^((?:19|20)\d{2})\s*(?:년|년도|년생|생)?$/))) b = pad2(m[1]);
+    else if((m = t.match(/^(\d{2})\s*(?:년생|년|생)$/))) b = pad2(m[1]);
+    else if((m = t.match(/^(\d{1,2})\s*(?:살|세)$/))) b = normBirth(m[0]);
+    else if((m = t.match(/^(\d{2})$/))){
+      var n = parseInt(m[1],10);
+      if(n <= 13) b = pad2(n);
+      else if(n >= 14 && n <= 35) b = pad2((NOW_YEAR - n + 100) % 100);
+      else if(n >= 90) b = pad2(n);
+    }
+    if(b && b.length === 2){ out.birth = b; hit = true; }
   }
   if(!out.gender){
-    var mg = src.match(/(?:^|[\s,·\/\(])(남자|여자|남성|여성|남|여)(?=[\s,·\/\)\.!]|입니다|이에요|임|요|$)/m) ||
-             src.match(/(남자|여자)(?:입니다|이에요)/);
-    if(mg) out.gender = normGender(mg[1]);
+    var bare = t.replace(/[^\w가-힣]/g,'');
+    if(/^(남|여|남자|여자|남성|여성|남아|여아|m|f|male|female|girl|boy)$/i.test(bare)){
+      var g = normGender(bare);
+      if(g){ out.gender = g; hit = true; }
+    }
   }
   if(!out.region){
-    var best = -1, found = '';
-    for(var r=0;r<REGIONS.length;r++){
-      var p = src.indexOf(REGIONS[r]);
-      if(p >= 0 && (best < 0 || p < best)){ best = p; found = REGIONS[r]; }
-    }
-    if(found) out.region = found;
+    var r = regionToken(t);
+    if(r){ out.region = r; hit = true; }
   }
   if(!out.spec){
-    var ms = src.match(/(?:키|신장)\s*(?:는|은|가|이)?\s*[:]?\s*(\d{3})/);
-    if(ms) out.spec = ms[1];
+    var sp = '';
+    var mh = t.match(/^(\d{3})\s*(?:cm|센티|센치|씨엠)?$/);
+    if(mh){ var hv = parseInt(mh[1],10); if(hv >= 130 && hv <= 215) sp = String(hv); }
+    if(!sp && (mh = t.match(/^(\d{2,3})\s*(?:kg|킬로|키로|킬로그램)$/))) sp = mh[1];
+    if(sp){ out.spec = sp; hit = true; }
   }
-  if(!out.birth){
-    var toks = src.split(/[\s,\/·|]+/);
-    for(var t=0;t<toks.length;t++){
-      var tk = toks[t];
-      if(!/^\d{2}$/.test(tk)) continue;
-      var n = parseInt(tk,10);
-      if(n <= 13){ out.birth = tk; break; }
-      if(n >= 14 && n <= 19){ out.birth = String((2026 - n) % 100).padStart(2,'0'); break; }
-      if(n >= 90){ out.birth = tk; break; }
+  return hit;
+}
+
+/* ── 본문 문장에서 긁어오기 ───────────────────────────── */
+function proseFill(s, out){
+  try{
+    if(!s) return;
+    if(!out.birth){
+      var b = '', m;
+      if((m = s.match(/((?:19|20)\d{2})\s*(?:년|년도|년생|생)/))) b = pad2(m[1]);
+      if(!b && (m = s.match(/(\d{2})\s*년\s*생/))) b = pad2(m[1]);
+      if(!b && (m = s.match(/(?:나이|연세)\s*[:：]?\s*(\d{1,2})\s*(?:살|세)?/))) b = normBirth(m[1] + '살');
+      if(!b && (m = s.match(/(\d{1,2})\s*(?:살|세)(?:이에요|입니다|임|이야|야|요)?/))) b = normBirth(m[0]);
+      if(b) out.birth = b;
     }
+    if(!out.gender){
+      var g = '';
+      if(/(여자|여성|여아)/.test(s)) g = '여';
+      else if(/(남자|남성|남아)/.test(s)) g = '남';
+      else {
+        var mg = s.match(/(^|[\s,·\/(])(남|여)(?=$|[\s,·\/).!~]|입니다|이에요|임)/m);
+        if(mg) g = mg[2] === '남' ? '남' : '여';
+      }
+      if(g) out.gender = g;
+    }
+    if(!out.region){
+      var r = '';
+      for(var i=0;i<REGIONS.length && !r;i++){
+        var rg = REGIONS[i];
+        if(!rg) continue;
+        var p = s.indexOf(rg);
+        var guard = 0;
+        while(p >= 0 && guard++ < 20){
+          var after = s.substr(p + rg.length, 4);
+          if(/^(에서|에|시|사는|살|출신|거주|쪽|근처|입니다|이에요|임|\s|$|,|\.)/.test(after)){ r = rg; break; }
+          p = s.indexOf(rg, p + 1);
+        }
+      }
+      if(r) out.region = r;
+    }
+    if(!out.spec){
+      var sp = '', m2;
+      if((m2 = s.match(/(?:키|신장)\s*(?:는|은|가|이)?\s*[:：]?\s*(\d{3})\s*(?:cm|센티|센치)?/))) sp = m2[1];
+      if(!sp && (m2 = s.match(/(\d{3})\s*(?:cm|센티|센치)/))) sp = m2[1];
+      var mw = s.match(/(\d{2,3})\s*(?:kg|킬로|키로)/) || s.match(/(?:몸무게|체중)\s*(?:는|은|가|이)?\s*[:：]?\s*(\d{2,3})/);
+      if(sp && mw) sp = sp + ' / ' + mw[1];
+      else if(!sp && mw) sp = mw[1];
+      if(sp) out.spec = normSpec(sp);
+    }
+    if(!out.feature){
+      var mf = s.match(/(?:특징|성격|장점|자기소개)\s*(?:은|는|이|가)?\s*[:：]?\s*([^\n]{2,90})/);
+      if(mf) out.feature = cleanVal(mf[1]).slice(0,120);
+    }
+    if(!out.ideal){
+      var mi = s.match(/(?:이상형|원하는\s?사람|원하는\s?스타일)\s*(?:은|는|이|가)?\s*[:：]?\s*([^\n]{2,90})/);
+      if(mi) out.ideal = cleanVal(mi[1]).slice(0,120);
+    }
+  }catch(e){}
+}
+
+/* ── 아이디 / 익명 여부 ───────────────────────────────── */
+function extractHandle(text){
+  var s = String(text||'');
+  var re = /@\s*([A-Za-z0-9._]{2,30})/g, m, scores = {}, order = [];
+  var guard = 0;
+  while((m = re.exec(s)) && guard++ < 200){
+    var h = m[1].replace(/^[._]+|\.+$/g,'');
+    if(!h || h.length < 2) continue;
+    var low = h.toLowerCase();
+    if(/^(calm\.?0302|calm|instagram|insta)$/.test(low)) continue;
+    if(!scores[low]){ scores[low] = 0; order.push(low); }
+    scores[low]++;
   }
-  if(!out.feature){
-    var mf = src.match(/특징\s*(?:은|는|이|가)?\s*[:]?\s*([\s\S]{2,90}?)(?=\s*(?:이상형|성격|특징|키|스펙|지역|출생|나이|성별|사진|인스타)|\n|$)/);
-    if(mf && mf[1].trim()) out.feature = mf[1].trim().slice(0,120);
+  var best = '', bestN = 0;
+  for(var i=0;i<order.length;i++){
+    if(scores[order[i]] > bestN){ bestN = scores[order[i]]; best = order[i]; }
   }
-  if(!out.ideal){
-    var mi = src.match(/이상형\s*(?:은|는|이|가)?\s*[:]?\s*([\s\S]{2,90}?)(?=\s*(?:특징|성격|키|스펙|지역|출생|나이|성별|사진|인스타)|\n|$)/);
-    if(mi && mi[1].trim()) out.ideal = mi[1].trim().slice(0,120);
+  if(best) return best;
+  /* @ 없이 '아이디: hong_gd' 형태 */
+  var m2 = s.match(/(?:인스타(?:그램)?\s*(?:아이디|id|아이디는)|아이디|insta(?:gram)?\s*id)\s*[:：]?\s*@?([A-Za-z0-9._]{3,30})/i);
+  if(m2 && !/^(id|아이디)$/i.test(m2[1])) return m2[1].replace(/^[._]+|\.+$/g,'');
+  return '';
+}
+function detectAnon(text){
+  var s = String(text||'');
+  if(!s) return null;
+  var open = /(노익|비익명|익명\s*(?:아니|아님|안|빼|없이|말고)|노\s?익명|공개\s*(?:로|해|신청|설정)?|아이디\s*(?:태그|공개|노출|걸|로)|태그\s*(?:해|걸|해주|해줘|해주세요)|아이디로|실명|얼굴\s*(?:공개|보여))/;
+  var anon = /(익명|익이|익\s*명|가려\s*(?:주|줘|해)|얼굴\s*(?:가려|빼|안)|비공개)/;
+  if(open.test(s)) return false;
+  if(anon.test(s)) return true;
+  return null;
+}
+
+/* ── 텍스트 정리 ──────────────────────────────────────── */
+function normText(raw){
+  var s = String(raw == null ? '' : raw);
+  s = s.replace(/\r\n?/g,'\n')
+       .replace(/\u00A0/g,' ')
+       .replace(/[\u200B-\u200D\uFEFF]/g,'')
+       .replace(/＠/g,'@')
+       .replace(/[／⁄]/g,'/')
+       .replace(/[｜❘]/g,'|')
+       .replace(/[，、]/g,',')
+       .replace(/[：﹕]/g,':')
+       .replace(/[．]/g,'.')
+       .replace(/[ \t]+\n/g,'\n');
+  var lines = s.split('\n'), out = [];
+  for(var i=0;i<lines.length;i++){
+    var l = lines[i];
+    if(/^\s*$/.test(l)){
+      if(out.length && out[out.length-1] !== '') out.push('');
+      continue;
+    }
+    out.push(l);
+  }
+  return out.join('\n').trim();
+}
+function stripBullet(line){
+  return String(line||'')
+    .replace(/^[\s\u200B\uFEFF]+/,'')
+    .replace(/^[-–—·•*+>ㅇ○●▪◦‣⁃※]+\s*/,'')
+    .replace(/^\d{1,2}[.)]\s+/,'')
+    .trim();
+}
+
+/* ── 메인 파서 ────────────────────────────────────────── */
+function parseApplication(raw){
+  var out = { region:'', birth:'', gender:'', spec:'', feature:'', ideal:'', handle:'', anon:null };
+  try{
+    var text = normText(raw);
+    if(!text) return out;
+
+    var lines = text.split('\n');
+    var kept = [];
+    for(var i=0;i<lines.length;i++){
+      var l = stripBullet(lines[i]);
+      if(!l) continue;
+      if(isEmojiOnly(l)) continue;
+      var lab0 = labelAtStart(l);
+      if(!lab0 && isNoiseLine(l)) continue;
+      if(!lab0 && isOperatorLine(l)) continue;
+      if(!lab0 && isJunkChat(l)) continue;
+      kept.push(l);
+    }
+    if(!kept.length) return out;
+
+    var body = kept.join('\n');
+
+    try{ out.handle = extractHandle(body) || extractHandle(text); }catch(e){ out.handle = ''; }
+    try{ out.anon = detectAnon(body); }catch(e){ out.anon = null; }
+
+    /* A. 줄 앞 라벨 + 여러 줄 이어붙이기 */
+    for(var a=0;a<kept.length;a++){
+      var lab = labelAtStart(kept[a]);
+      if(!lab) continue;
+      var val = lab.val;
+      if(!val){
+        var buf = [];
+        for(var j=a+1;j<kept.length && j<=a+6;j++){
+          var nl = kept[j];
+          if(!nl) break;
+          if(isNoiseLine(nl)) continue;
+          if(/(익명|익이|노익|비익명|공개|실명)/.test(nl)) break;
+          if(isJunkChat(nl)) break;
+          var lab2 = labelAtStart(nl);
+          if(lab2){
+            if(lab2.f === lab.f && lab2.val){ buf.push(lab2.val); continue; }
+            break;
+          }
+          buf.push(nl);
+          if(buf.join(' ').length > 110) break;
+        }
+        val = buf.join(' ').trim();
+      }
+      applyValue(out, lab.f, val);
+    }
+
+    /* B. 문장 안에 박힌 라벨 */
+    var FIELDS = ['region','birth','gender','spec','feature','ideal'];
+    for(var b2=0;b2<FIELDS.length;b2++){
+      var f = FIELDS[b2];
+      if(out[f]) continue;
+      var v2 = inlineLabelValue(body, f);
+      if(v2) applyValue(out, f, v2);
+    }
+
+    /* C. 라벨/이미 채운 값은 빼고 나머지 줄에서 토큰 분류 */
+    var scrub = body;
+    try{
+      if(out.feature) scrub = scrub.split(out.feature).join(' ');
+      if(out.ideal) scrub = scrub.split(out.ideal).join(' ');
+    }catch(e){}
+    var sLines = scrub.split('\n');
+    for(var c=0;c<sLines.length;c++){
+      var ln = stripBullet(sLines[c]);
+      if(!ln) continue;
+      var toks = ln.split(/[\s\/|·,]+/).map(cleanVal).filter(Boolean);
+      /* 같은 줄에 키·몸무게 숫자가 같이 있으면 "178 / 70"으로 */
+      if(!out.spec){
+        var hv = 0, wv = 0;
+        for(var q=0;q<toks.length;q++){
+          var tk = toks[q];
+          var mh = tk.match(/^(\d{3})\s*(?:cm|센티|센치)?$/);
+          var mw2 = tk.match(/^(\d{2,3})\s*(?:kg|킬로|키로)?$/);
+          if(!hv && mh){ var n1 = parseInt(mh[1],10); if(n1 >= 130 && n1 <= 215) hv = n1; }
+          else if(!wv && mw2){ var n2 = parseInt(mw2[1],10); if(n2 >= 30 && n2 <= 120) wv = n2; }
+        }
+        if(hv) out.spec = String(hv) + (wv ? ' / ' + wv : '');
+      }
+      for(var t=0;t<toks.length;t++){
+        if(toks[t]) classifyToken(toks[t], out);
+      }
+    }
+
+    /* D. 남은 건 문장에서 */
+    proseFill(scrub, out);
+
+    /* 마무리 */
+    if(out.birth) out.birth = pad2(out.birth);
+    if(out.spec && out.spec.indexOf('/') < 0){
+      try{
+        var mwF = body.match(/(\d{2,3})\s*(?:kg|킬로|키로)/) || body.match(/(?:몸무게|체중)\s*(?:는|은|가|이)?\s*[:：]?\s*(\d{2,3})/);
+        if(mwF){
+          var hh = parseInt(out.spec,10), ww = parseInt(mwF[1],10);
+          if(hh >= 130 && hh <= 215 && ww >= 30 && ww <= 120) out.spec = hh + ' / ' + ww;
+        }
+      }catch(e){}
+    }
+    if(out.region && out.region.length > 12) out.region = out.region.slice(0,12);
+    if(out.handle) out.handle = out.handle.replace(/^@+/,'').replace(/[^A-Za-z0-9._]/g,'').slice(0,30);
+  }catch(e){
+    try{ if(window.console) console.warn('calm parse', e); }catch(e2){}
   }
   return out;
+}
+
+/* 잡담 줄 (넵, ㅎㅎ, 감사합니다 …) — 라벨 줄이면 살린다 */
+function isJunkChat(l){
+  var s = String(l||'').trim();
+  if(!s) return true;
+  if(/^(넵|네|네네|넹|응|어|오|아|헐|대박|진짜|맞아|맞아요|고마워|고마워요|감사|감사해요|감사합니다|부탁드려요|부탁해요|부탁드립니다|가능할까요|될까요|언제|어디|뭐|왜|알겠어요|알겠습니다|확인|확인했어요|좋아요|좋아요!|ㅇㅇ|ㄴㄴ|ㅋㅋ|ㅋㅋㅋ|ㅎㅎ|ㅎㅎㅎ|ㅠㅠ|굿|완전)[\s!?.~ㅋㅎ]*$/.test(s)) return true;
+  if(/^[ㅋㅎㅠㅜ\s!?.~]+$/.test(s)) return true;
+  return false;
 }
 
 /* ── background cache ────────────────────────────────── */
@@ -1275,29 +1697,73 @@ elPaste.addEventListener('paste', function(){
   setTimeout(runFill, 60);
 });
 
+var EMPTY_PARSE = { region:'', birth:'', gender:'', spec:'', feature:'', ideal:'', handle:'', anon:null };
+
 function runFill(){
-  var parsed = parseApplication(elPaste.value);
-  var got = 0;
+  var raw = '';
+  try{ raw = elPaste.value || ''; }catch(e){ raw = ''; }
+
+  var parsed = EMPTY_PARSE;
+  try{
+    parsed = parseApplication(raw) || EMPTY_PARSE;
+  }catch(e){
+    try{ if(window.console) console.warn('fill', e); }catch(e2){}
+    parsed = EMPTY_PARSE;
+  }
+
+  var got = [];
   ['region','birth','gender','spec','feature','ideal'].forEach(function(k){
-    if(parsed[k]){
-      S.data[k] = parsed[k];
+    try{
+      var v = parsed[k];
+      if(!v) return;
+      S.data[k] = v;
       var el = document.getElementById(k);
-      if(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) el.value = parsed[k];
-      lsSet(K[k], parsed[k]);
-      got++;
-    }
+      if(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) el.value = v;
+      lsSet(K[k], v);
+      got.push(k);
+    }catch(e){}
   });
-  syncAll();
-  if(!got){
+
+  var handleGot = false;
+  try{
+    if(parsed.handle){
+      S.handle = parsed.handle;
+      if(elHandle) elHandle.value = parsed.handle;
+      lsSet(K.handle, parsed.handle);
+      handleGot = true;
+    }
+    if(parsed.anon === true || parsed.anon === false){
+      S.anon = parsed.anon;
+      lsSet(K.anon, S.anon ? '1' : '0');
+    }
+  }catch(e){}
+
+  try{ syncAll(); }catch(e){}
+
+  if(!got.length && !handleGot){
     toast('못 알아봤어요 · 지역·년생·성별을 직접 넣어 주세요');
     return;
   }
-  elPaste.value = '';
+
   var bits = [];
-  if(S.data.region) bits.push(S.data.region);
-  if(S.data.birth) bits.push(S.data.birth + '년생');
-  if(S.data.gender) bits.push(genderWord());
-  toast('채웠어요 · ' + bits.join(' ') + ' (' + decadeLabel() + ')');
+  if(parsed.region) bits.push(parsed.region);
+  if(parsed.birth) bits.push(parsed.birth + '년생');
+  if(parsed.gender) bits.push(genderWord());
+  bits = bits.filter(Boolean);
+  if(!bits.length && handleGot) bits.push('@' + S.handle);
+  var mode = (parsed.anon === true) ? ' · 익명' : (parsed.anon === false ? ' · 공개' : '');
+
+  var missing = [];
+  if(!S.data.region) missing.push('지역');
+  if(!S.data.birth) missing.push('출생연도');
+  if(!S.data.gender) missing.push('성별');
+
+  if(!missing.length){
+    try{ elPaste.value = ''; }catch(e){}
+    toast('채웠어요 · ' + bits.join(' ') + mode);
+  }else{
+    toast('읽은 것만 채웠어요 · ' + (bits.join(' ') || '아이디') + ' (' + missing.join('·') + ' 못 읽음)');
+  }
 }
 
 document.getElementById('btnClear').addEventListener('click', function(){
