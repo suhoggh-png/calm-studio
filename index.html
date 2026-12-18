@@ -3329,16 +3329,10 @@ function ocrEnsureAssets(){
       if(!window.Tesseract) throw new Error('cdn ocr lib missing');
     });
   }
-  OCR.loadPromise = (function(){
-    /* GitHub Pages 라이브 사이트에는 번들 파일을 두지 않는다(용량) — 처음부터 CDN 으로 간다 */
-    var host = '';
-    try{ host = String(location.hostname || ''); }catch(e){}
-    var liveHosted = /\.github\.io$/i.test(host);
-    if(liveHosted) return loadCdn();
-    return ocrProbe(ocrBase + 'ocr-lib.js').then(function(hasLocal){
-      return hasLocal ? loadLocal().catch(loadCdn) : loadCdn();
-    });
-  })().then(function(){
+  OCR.loadPromise = ocrProbe(ocrBase + 'ocr-lib.js').then(function(hasLocal){
+    /* 번들 파일이 페이지 옆에 있으면(라이브·미니앱 공통) 외부 네트워크 없이 그걸 쓴다 */
+    return hasLocal ? loadLocal().catch(loadCdn) : loadCdn();
+  }).then(function(){
     OCR.loaded = true;
     ocrSetProgress(8, 'OCR 준비 중...');
   }).catch(function(e){
