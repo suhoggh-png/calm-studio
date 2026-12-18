@@ -3354,23 +3354,33 @@ function ocrOnLog(m){
     ocrSetProgress(8 + p * 10, 'OCR 준비 중...');
   }
 }
+function ocrWithTimeout(p, ms, label){
+  return new Promise(function(res, rej){
+    var done = false;
+    var t = setTimeout(function(){
+      if(done) return;
+      done = true;
+      rej(new Error(label || 'ocr timeout'));
+    }, ms);
+    p.then(function(v){ if(!done){ done = true; clearTimeout(t); res(v); } },
+           function(e){ if(!done){ done = true; clearTimeout(t); rej(e); } });
+  });
+}
 function ocrBuildWorker(){
   if(OCR.worker) return Promise.resolve(OCR.worker);
   if(OCR.workerPromise) return OCR.workerPromise;
   if(!window.Tesseract) return Promise.reject(new Error('no tesseract'));
-  var tuned = function(w){
+
+  function tuned(w){
     /* 휴대폰 DM 스크린샷은 한 줄짜리 세로 단일 컬럼 — PSM 4 */
     return w.setParameters({ tessedit_pageseg_mode: '4', user_defined_dpi: '300' }).then(function(){ return w; }, function(){ return w; });
-  };
-  var make = null;
-
-  if(OCR.local && window.__CALM_OCR_WORKER_SRC){
-    /* 미니앱·오프라인 번들: 워커와 언어 데이터를 페이지 폴더 파일에서 직접 (외부 네트워크 없음) */
+  }
+  function makeLocal(){
+    /* 미니앱·번들: 워커와 언어 데이터를 페이지 폴더 파일에서 직접 (외부 네트워크 없음) */
     var langs = window.__CALM_OCR_LANG || {};
     var b64 = {};
     if(langs.kor) b64.kor = langs.kor;
     if(langs.eng) b64.eng = langs.eng;
-    /* 워커 안에서 traineddata 요청을 가로채 번들(base64)로 돌려준다 */
     var interceptor =
       'self.__CALM_OCR_LANG_B64 = ' + JSON.stringify(b64) + ';' +
       '(function(){' +
@@ -3388,36 +3398,41 @@ function ocrBuildWorker(){
           'return Promise.reject(new Error("offline"));' +
         '};' +
       '})();\n';
-    var workerSrc = interceptor + String(window.__CALM_OCR_WORKER_SRC || '');
-    var workerUrl = URL.createObjectURL(new Blob([workerSrc], { type:'application/javascript' }));
-    make = function(){
-      return window.Tesseract.createWorker('kor+eng', 1, {
-        workerPath: workerUrl,
-        workerBlobURL: false,
-        corePath: ocrBase + 'ocr-core.js',
-        langPath: 'https://ocr.local/lang',
-        gzip: true,
-        cacheMethod: 'none',
-        logger: ocrOnLog,
-        errorHandler: function(e){ try{ console.warn('calm ocr', e); }catch(e2){} }
-      }).then(tuned);
-    };
-  } else {
-    /* 라이브 웹(GitHub Pages): tesseract.js 표준 CDN 경로로 로드 */
-    make = function(){
-      return window.Tesseract.createWorker('kor+eng', 1, {
-        workerPath: OCR_CDN.worker,
-        workerBlobURL: true,
-        corePath: OCR_CDN.core,
-        langPath: OCR_CDN.lang,
-        gzip: true,
-        logger: ocrOnLog,
-        errorHandler: function(e){ try{ console.warn('calm ocr', e); }catch(e2){} }
-      }).then(tuned);
-    };
+    var workerUrl = URL.createObjectURL(new Blob([interceptor + String(window.__CALM_OCR_WORKER_SRC || '')], { type:'application/javascript' }));
+    return window.Tesseract.createWorker('kor+eng', 1, {
+      workerPath: workerUrl,
+      workerBlobURL: false,
+      corePath: ocrBase + 'ocr-core.js',
+      langPath: 'https://ocr.local/lang',
+      gzip: true,
+      cacheMethod: 'write',      /* 다음부터는 IndexedDB 캐시로 바로 뜬다 */
+      logger: ocrOnLog,
+      errorHandler: function(e){ try{ console.warn('calm ocr', e); }catch(e2){} }
+    }).then(tuned);
+  }
+  function makeCdn(){
+    /* 라이브 웹: tesseract.js 표준 CDN 경로 */
+    return window.Tesseract.createWorker('kor+eng', 1, {
+      workerPath: OCR_CDN.worker,
+      workerBlobURL: true,
+      corePath: OCR_CDN.core,
+      langPath: OCR_CDN.lang,
+      gzip: true,
+      logger: ocrOnLog,
+      errorHandler: function(e){ try{ console.warn('calm ocr', e); }catch(e2){} }
+    }).then(tuned);
   }
 
-  OCR.workerPromise = make().then(function(w){ OCR.worker = w; return w; }).catch(function(e){
+  var first = OCR.local ? ocrWithTimeout(makeLocal(), 80000, 'local ocr slow') : ocrWithTimeout(makeCdn(), 120000, 'cdn ocr slow');
+  OCR.workerPromise = first.catch(function(e){
+    /* 번들(같은 사이트)이 느리거나 막히면 CDN 으로 한 번 더 시도한다 */
+    if(OCR.local){
+      try{ console.warn('calm ocr fallback', e); }catch(x){}
+      OCR.local = false;
+      return ocrWithTimeout(makeCdn(), 120000, 'cdn ocr slow');
+    }
+    throw e;
+  }).then(function(w){ OCR.worker = w; return w; }).catch(function(e){
     OCR.workerPromise = null;
     throw e;
   });
