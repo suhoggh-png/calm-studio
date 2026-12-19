@@ -1082,12 +1082,18 @@ function normBirth(v){
   var s = cleanVal(v);
   if(!s) return '';
   var m;
+  /* 명시적인 출생연도(2008년생 · 08년생 · 08남/08여)가 있으면 N살/N세 계산으로 덮어쓰지 않는다.
+     N살/N세 는 출생연도 표기가 전혀 없을 때만 보조로 쓴다. */
   if((m = s.match(/((?:19|20)\d{2})\s*(?:년|년도|년생|생|출생)?/))) return pad2(m[1]);
+  if((m = s.match(/(\d{2})\s*(?:년생|연생|년도|년|생|출생)/))) return pad2(m[1]);
+  if((m = s.match(/(?:^|[^\d])(\d{2})\s*(?:여자|남자|녀|여|남)(?=$|[^\d가-힣]|입니다|이에요|이요|예요|임|이야|야|요)/))){
+    var yn = parseInt(m[1],10);
+    if((yn >= 7 && yn <= 13) || (yn >= 90 && yn <= 99)) return pad2(m[1]);
+  }
   if((m = s.match(/(\d{1,2})\s*(?:살|세|歳)/))){
     var a = parseInt(m[1],10);
     if(a >= 5 && a <= 70) return pad2((NOW_YEAR - a + 100) % 100);
   }
-  if((m = s.match(/(\d{2})\s*(?:년생|년|생|연생)/))) return pad2(m[1]);
   if((m = s.match(/(\d{1,3})/))){
     var n = parseInt(m[1],10);
     if(n <= 13) return pad2(n);
@@ -1316,8 +1322,10 @@ function restAfterCore(f, v){
     return s;
   }
   s = s.replace(/(?:19|20)\d{2}\s*(?:년생|년도|년|생)?/g, ' ');
-  s = s.replace(/\d{2}\s*(?:년생|년도|년|생)/g, ' ');
+  s = s.replace(/\d{2}\s*(?:년생|연생|년도|년|생)/g, ' ');
   s = s.replace(/(?:여자|남자|여성|남성|여|남)/g, ' ');
+  /* 출생연도 칸에 이미 연도가 들어갔으면 뒤따라온 N살/N세 는 중복이라 남기지 않는다 */
+  if(f === 'birth') s = s.replace(/\d{1,2}\s*(?:살|세|歳)(?:이에요|입니다|임|이야|야|요)?/g, ' ');
   return s;
 }
 
@@ -1407,7 +1415,7 @@ function harvestLine(line, out){
     if(m && !nearCond(s, m.index, m[0].length)){ out.birth = pad2(m[1]); s = s.replace(m[0], ' '); }
   }
   if(!out.birth){
-    m = s.match(/(\d{2})\s*년\s*생/);
+    m = s.match(/(\d{2})\s*(?:년\s*생|연생)/);
     if(m && !nearCond(s, m.index, m[0].length)){ out.birth = pad2(m[1]); s = s.replace(m[0], ' '); }
   }
   if(!out.birth){
@@ -1416,6 +1424,11 @@ function harvestLine(line, out){
       var bb = normBirth(m[0]);
       if(bb){ out.birth = bb; s = s.replace(m[0], ' '); }
     }
+  }
+  /* 출생연도가 이미 정해졌으면(명시적 연도 포함) 뒤에 붙은 N살/N세 는 중복 표기라 걷어낸다 */
+  if(out.birth){
+    m = s.match(/(\d{1,2})\s*(?:살|세)(?:이에요|입니다|임|이야|야|요)?/);
+    if(m && !nearCond(s, m.index, m[0].length)) s = s.replace(m[0], ' ');
   }
 
   /* 성별 (문장 속 표기) */
@@ -1436,8 +1449,10 @@ function harvestLine(line, out){
 /* ── 요약형 한 줄인지 (서울 08년생 여자 키 165) ─────────── */
 var SELF_RE = /(^|\s)(저는|저도|전|제가|제|나는|난|내가|내|저희)/;
 var REJECT_RE = /(오지\s*말|오지말|안\s*받|안받|거절|싫|하지\s*마|말아\s*주|원하지\s*않|빼고|제외)/;
-var CLOSE_RE = /(본계|말투|친해|교환|마지막|부탁|연락처|번호|다음에|끝으로)/;
+var CLOSE_RE = /(본계|말투|친해|교환|마지막|부탁|연락처|번호|다음에|끝으로|답글|댓글|찾아가|찾아올|얼굴\s*사진|사진\s*(?:은|는)?\s*요청|요청하면|드릴께|드릴게|디엠|DM\s*(?:주|보내|드|해))/i;
 var LIFE_RE = /(거리|단거리|장거리|학원|이동|통학|직장|출퇴근|주말|평일|취미|쉬는\s*날|집)/;
+/* 내 몸·외모 설명 (키 줄 뒤에 이어 붙은 "근육질 체형이에요" 등은 특징/소개로) */
+var BODY_RE = /(체형|몸매|몸|근육|마름|마른|마르|통통|뚱뚱|날씬|슬림|건장|탄탄|피부|얼굴|성격|분위기|외모)/;
 
 function isSummaryLine(l){
   var s = String(l == null ? '' : l);
@@ -1682,6 +1697,138 @@ function stripBullet(line){
 /* ── 메인 파서 ────────────────────────────────────────── */
 /* DM 한 통을 통째로: 핵심 값은 위 칸으로, 라벨 없는 줄글은 한 문장도 버리지 않고
    특징 / 이상형 / 하고 싶은 말에 줄바꿈 그대로 담는다. 라벨: 값 형태만 추가 상세 칩. */
+/* ── 한 줄 안에 섞여 들어온 다른 라벨을 잘라 낸다 ──────────
+   예) "이상형: 착한 사람 키는180이고 근육질 체형이에요 답글달아주시면 …"
+   → ["이상형 값", "키는180이고 근육질 체형이에요 답글달아주시면 …"]
+   라벨이 맨 앞(0번째)에 있는 것은 잘라 내지 않는다. */
+function splitEmbeddedLabels(v){
+  var s = String(v == null ? '' : v);
+  var parts = [], last = 0, guard = 0, m;
+  if(!s) return parts;
+  var re = new RegExp(STOP_LABEL_RE.source, 'g');
+  while((m = re.exec(s)) && guard++ < 30){
+    if(m.index <= 0) continue;
+    var head = s.slice(last, m.index).trim();
+    if(head) parts.push(head);
+    last = m.index;
+  }
+  var tail = s.slice(last).trim();
+  if(tail) parts.push(tail);
+  return parts;
+}
+
+/* 한 문장에 이어 붙은 끝인사·요청을 앞의 자기소개와 분리한다
+   예) "근육질 체형이에요 답글달아주시면 찾아가겠습니다 …" → ["근육질 체형이에요", "답글달아주시면 …"] */
+function splitClosingClauses(s){
+  var str = String(s == null ? '' : s);
+  var re = /\s+(?=(?:답글|댓글|찾아가|찾아올|얼굴\s*사진|사진\s*(?:은|는)?\s*(?:요청|보내|드|필요|공개)|요청하면|디엠|DM|dm|본계|친해지면|번호\s*교환))/;
+  var m = str.match(re);
+  if(!m || m.index <= 0) return [str.trim()];
+  var idx = m.index + m[0].length;
+  var head = str.slice(0, idx).trim(), tail = str.slice(idx).trim();
+  return tail ? [head, tail] : [head];
+}
+
+/* 라벨 줄에서 떨어져 나온 글조각을 특징/이상형/하고 싶은 말로 나누어 담는다 */
+function routeFreeText(rem, out, buckets, state, depth, preferFeature){
+  if(!rem) return;
+  var chunks = depth > 0 ? splitClosingClauses(rem) : [rem];
+  for(var ci=0; ci<chunks.length; ci++){
+    var piece = cleanVal(chunks[ci]);
+    if(!piece || isFuzz(piece)) continue;
+    if(!/[가-힣]/.test(piece)) continue;   /* 한글 없는 잡문자는 카드에 올리지 않는다 */
+    /* 문맥에 맞는 칸 고르기:
+       맺음말 → 하고 싶은 말 / 상대 조건·거절 → 이상형 /
+       내 이야기·생활 조건 → 특징 / 그 밖엔 지금 흐름을 따른다 */
+    if(CLOSE_RE.test(piece)){ buckets.message.push(piece); continue; }
+    if(REJECT_RE.test(piece)){ state.sec = 'ideal'; buckets.ideal.push(piece); continue; }
+    if(SELF_RE.test(piece) || LIFE_RE.test(piece)){ state.sec = 'feature'; buckets.feature.push(piece); continue; }
+    if(preferFeature && BODY_RE.test(piece)){ state.sec = 'feature'; buckets.feature.push(piece); continue; }
+    buckets[state.sec].push(piece);
+  }
+}
+
+/* 한 줄 처리 — 앞머리 라벨이면 그 칸에, 라벨이 없으면 자유 줄글로. depth 는 라벨 줄에서 다시 풀어낸 조각 표시 */
+function processSectionLine(L, out, buckets, state, depth){
+  var lab = labelAtStart(L);
+  if(lab){
+    if(lab.f === 'feature' || lab.f === 'ideal' || lab.f === 'message'){
+      state.sec = lab.f;
+      /* 한 줄에 다른 라벨이 이어 붙어 있으면 앞은 지금 칸에, 뒤는 다시 풀어서 한 글자도 버리지 않는다 */
+      var parts = splitEmbeddedLabels(lab.val);
+      var tv = remClean(parts.length ? parts[0] : '');
+      if(tv && !isFuzz(tv)) buckets[state.sec].push(tv);
+      for(var pi=1; pi<parts.length && depth < 3; pi++) processSectionLine(parts[pi], out, buckets, state, depth + 1);
+      return;
+    }
+    /* "키 170 이상만", "나이 20살 이상" — 조건 숫자는 본인 값이 아니다 */
+    if((lab.f === 'birth' || lab.f === 'spec' || lab.f === 'gender' || lab.f === 'region') && nearCond(L, 0, L.length)){
+      state.sec = 'ideal';
+      var tc = remClean(L);
+      if(tc) buckets.ideal.push(tc);
+      return;
+    }
+    if(lab.f === 'spec'){
+      var restS = '';
+      var isW = /^\s*(?:[-–—·•*+>]\s*)?(?:몸무게|체중|몸)\s*(?:은|는|이|가|요)?\s*[:：=\/·\-]?/.test(L) || /(?:kg|킬로|키로)\s*$/i.test(cleanVal(lab.val));
+      if(applyValue(out, 'spec', lab.val)) restS = specRest(lab.val);
+      else if(isW && mergeWeight(out, lab.val)) restS = specRest(lab.val);
+      else restS = lab.val;
+      var ts = remClean(restS);
+      if(ts && !isFuzz(ts)){
+        var sp = splitEmbeddedLabels(ts);
+        routeFreeText(remClean(sp[0] || ''), out, buckets, state, depth, true);
+        for(var si=1; si<sp.length && depth < 3; si++) processSectionLine(sp[si], out, buckets, state, depth + 1);
+      }
+      return;
+    }
+    if(applyValue(out, lab.f, lab.val)){
+      /* "나이: 08남 19살" 처럼 출생연도에 붙은 성별도 살린다 */
+      if(lab.f === 'birth' && !out.gender){
+        var bg = String(lab.val||'').match(/(?:^|[^\d])(\d{2})\s*(여자|남자|녀|여|남)(?=$|[^\d가-힣]|입니다|이에요|이요|예요|임|이야|야|요)/);
+        if(bg) out.gender = /남/.test(bg[2]) ? '남' : '여';
+      }
+      var tr = remClean(restAfterCore(lab.f, lab.val));
+      if(tr && !isFuzz(tr)){
+        var tp = splitEmbeddedLabels(tr);
+        routeFreeText(remClean(tp[0] || ''), out, buckets, state, depth, false);
+        for(var ti=1; ti<tp.length && depth < 3; ti++) processSectionLine(tp[ti], out, buckets, state, depth + 1);
+      }
+    }else{
+      /* 이미 출생연도가 있으면 뒤에 온 "나이: 19살" 같은 중복 연/나이 표기는 남기지 않는다 */
+      if(lab.f === 'birth' && out.birth && /\d/.test(lab.val)) return;
+      var tl = remClean(lab.val);
+      if(tl && !isFuzz(tl)){
+        var lp = splitEmbeddedLabels(tl);
+        routeFreeText(remClean(lp[0] || ''), out, buckets, state, depth, false);
+        for(var li=1; li<lp.length && depth < 3; li++) processSectionLine(lp[li], out, buckets, state, depth + 1);
+      }
+    }
+    return;
+  }
+
+  /* 2-2) 추가 상세 라벨 (직업·MBTI·혈액형·흡연 …) — 라벨: 값 형태만 */
+  var dl = detailLine(L);
+  if(dl){ detailPush(out, dl.n, dl.val); return; }
+
+  /* 2-3) 라벨 없는 자유 줄글 */
+  var rem = harvestLine(L, out);
+  if(isSummaryLine(L)){
+    var toks = rem.split(/[\s,\/|·]+/).map(cleanVal).filter(Boolean);
+    for(var t2=0;t2<toks.length;t2++){
+      if(toks[t2]) classifyToken(toks[t2], out);
+    }
+    return;
+  }
+  if(!rem || isFuzz(rem)) return;
+  if(!/[가-힣]/.test(rem)) return;   /* 한글 없는 잡문자는 카드에 올리지 않는다 */
+  if(depth > 0){ routeFreeText(rem, out, buckets, state, depth, false); return; }
+  if(CLOSE_RE.test(rem)){ buckets.message.push(rem); return; }
+  if(REJECT_RE.test(rem)){ state.sec = 'ideal'; buckets.ideal.push(rem); return; }
+  if(SELF_RE.test(rem) || LIFE_RE.test(rem)){ state.sec = 'feature'; buckets.feature.push(rem); return; }
+  buckets[state.sec].push(rem);
+}
+
 function parseApplication(raw){
   var out = { region:'', birth:'', gender:'', spec:'', feature:'', ideal:'', message:'', extra:'', handle:'', anon:null };
   try{
@@ -1719,70 +1866,11 @@ function parseApplication(raw){
     if(!lines.length) return out;
 
     /* 2) 줄마다 핵심 값만 뽑고, 남은 문장은 흐름에 맞는 칸으로 */
-    var sec = 'feature';
+    var state = { sec:'feature' };
     var buckets = { feature:[], ideal:[], message:[] };
 
     for(var n=0;n<lines.length;n++){
-      var L = lines[n];
-
-      /* 2-1) 앞머리 라벨 ("특징: …", "이상형은 …", "지역: …") */
-      var lab = labelAtStart(L);
-      if(lab){
-        if(lab.f === 'feature' || lab.f === 'ideal' || lab.f === 'message'){
-          sec = lab.f;
-          var tv = remClean(cutAtLabel(lab.val));
-          if(tv && !isFuzz(tv)) buckets[sec].push(tv);
-          continue;
-        }
-        /* "키 170 이상만", "나이 20살 이상" — 조건 숫자는 본인 값이 아니다 */
-        if((lab.f === 'birth' || lab.f === 'spec' || lab.f === 'gender' || lab.f === 'region') && nearCond(L, 0, L.length)){
-          sec = 'ideal';
-          var tc = remClean(L);
-          if(tc) buckets.ideal.push(tc);
-          continue;
-        }
-        if(lab.f === 'spec'){
-          var restS = '';
-          var isW = /^\s*(?:[-–—·•*+>]\s*)?(?:몸무게|체중|몸)\s*(?:은|는|이|가|요)?\s*[:：=\/·\-]?/.test(L) || /(?:kg|킬로|키로)\s*$/i.test(cleanVal(lab.val));
-          if(applyValue(out, 'spec', lab.val)) restS = specRest(lab.val);
-          else if(isW && mergeWeight(out, lab.val)) restS = specRest(lab.val);
-          else restS = lab.val;
-          var ts = remClean(restS);
-          if(ts && !isFuzz(ts)) buckets[sec].push(ts);
-          continue;
-        }
-        if(applyValue(out, lab.f, lab.val)){
-          var tr = remClean(restAfterCore(lab.f, lab.val));
-          if(tr && !isFuzz(tr)) buckets[sec].push(tr);
-        }else{
-          var tl = remClean(lab.val);
-          if(tl && !isFuzz(tl)) buckets[sec].push(tl);
-        }
-        continue;
-      }
-
-      /* 2-2) 추가 상세 라벨 (직업·MBTI·혈액형·흡연 …) — 라벨: 값 형태만 */
-      var dl = detailLine(L);
-      if(dl){ detailPush(out, dl.n, dl.val); continue; }
-
-      /* 2-3) 라벨 없는 자유 줄글 */
-      var rem = harvestLine(L, out);
-      if(isSummaryLine(L)){
-        var toks = rem.split(/[\s,\/|·]+/).map(cleanVal).filter(Boolean);
-        for(var t2=0;t2<toks.length;t2++){
-          if(toks[t2]) classifyToken(toks[t2], out);
-        }
-        continue;
-      }
-      if(!rem || isFuzz(rem)) continue;
-      if(!/[가-힣]/.test(rem)) continue;   /* 한글 없는 잡문자는 카드에 올리지 않는다 */
-      /* 문맥에 맞는 칸 고르기:
-         맺음말 → 하고 싶은 말 / 상대 조건·거절 → 이상형 /
-         내 이야기·생활 조건 → 특징 / 그 밖엔 지금 흐름을 따른다 */
-      if(CLOSE_RE.test(rem)){ buckets.message.push(rem); continue; }
-      if(REJECT_RE.test(rem)){ sec = 'ideal'; buckets.ideal.push(rem); continue; }
-      if(SELF_RE.test(rem) || LIFE_RE.test(rem)){ sec = 'feature'; buckets.feature.push(rem); continue; }
-      buckets[sec].push(rem);
+      processSectionLine(lines[n], out, buckets, state, 0);
     }
 
     /* 3) 못 채운 핵심 값은 본문 전체에서 한 번 더 */
